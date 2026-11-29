@@ -86,8 +86,22 @@ def download_and_install():
     if not res.get("newer") or not res.get("asset"):
         raise RuntimeError("no update available for this system")
     asset = res["asset"]
-    tmp = os.path.join(tempfile.gettempdir(), asset["name"])
-    _download(asset["browser_download_url"], tmp)
+    if paths.IS_WINDOWS:
+        tmp = os.path.join(tempfile.gettempdir(), asset["name"])
+    else:
+        # Linux: download right next to the AppImage being replaced. /tmp is often a different
+        # drive (e.g. in memory on Arch), and a file can't be moved across drives in one step.
+        folder = os.path.dirname(os.environ["APPIMAGE"])
+        if not os.access(folder, os.W_OK):
+            raise RuntimeError(f"Richard can't write to {folder}, so it can't replace itself there. Download the "
+                               "new AppImage from the releases page instead.")
+        tmp = os.path.join(folder, f".{asset['name']}.download")
+    try:
+        _download(asset["browser_download_url"], tmp)
+    except BaseException:
+        if os.path.exists(tmp):                               # don't leave half a download behind
+            os.remove(tmp)
+        raise
     if res.get("sums"):                                       # make sure the download is intact
         sums = requests.get(res["sums"]["browser_download_url"], headers=HEADERS, timeout=15).text
         expected = next((ln.split()[0] for ln in sums.splitlines() if ln.strip().endswith(asset["name"])), None)

@@ -2,6 +2,16 @@
 
 All notable changes to Richard. The newest version is at the top.
 
+## [1.5.2] - 2026-11-28
+
+### Added
+- **Spotify login port:** under Spotify in Settings > API keys you can now change the port Spotify sends you back to (normally 8888), in case another program already uses it. Richard shows the exact Redirect URI to add to your Spotify app.
+
+### Fixed
+- Linux: **updating failed with "Invalid cross-device link"** when /tmp is on a different drive (common on Arch). Updates now download next to the AppImage they replace.
+- Spotify: if the login port is busy, Richard now says so and what to do, instead of nothing happening. While connecting, Settings also offers the login link (Open / Copy link) in case no browser opens.
+- Linux: programs Richard opens (your browser, apps, folders) could fail to start because they picked up Richard's own bundled libraries. They now use your system's.
+
 ## [1.5.1] - 2026-11-28
 
 ### Fixed

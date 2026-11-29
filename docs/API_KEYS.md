@@ -148,7 +148,9 @@ Optional backup brain.
 
 Try it: *"Richard, play Mr Brightside on Spotify."* If Spotify isn't open, Richard opens it for you.
 
-**Spotify says "INVALID_CLIENT: Invalid redirect URI"?** The Redirect URI in step 5 isn't exactly `http://127.0.0.1:8888/callback`. Go to your app's **Settings** → **Edit**, fix it, and click **Save**.
+**Spotify says "INVALID_CLIENT: Invalid redirect URI"?** The Redirect URI in step 5 isn't exactly `http://127.0.0.1:8888/callback` (or, if you changed Richard's login port, the address Richard shows under Spotify). Go to your app's **Settings** → **Edit**, fix it, and click **Save**.
+
+**Nothing opens when you click Connect Spotify, or Richard says the port is already being used?** Another program on your PC is using port 8888. In Richard, under **Spotify**, change **Login port** to another number (for example `8889`). Richard shows the new address underneath, like `http://127.0.0.1:8889/callback`: add that to your Spotify app's **Redirect URIs** (**Settings** → **Edit** → add → **Save**), then press **Connect Spotify** again.
 
 **Richard says "Spotify Premium is required"?** Your account is on Spotify Free. Spotify only allows remote control for Premium, so there's no way around it. Everything else in Richard still works.
 

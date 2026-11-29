@@ -17,7 +17,22 @@ import requests
 
 from . import storage
 
-REDIRECT = "http://127.0.0.1:8888/callback"
+DEFAULT_PORT = 8888
+
+
+def port() -> int:
+    """The local port Spotify sends you back to after you press Agree (Settings > API keys > Spotify)."""
+    from .config import user_settings
+    try:
+        p = int(user_settings().get("spotify", {}).get("login_port", DEFAULT_PORT))
+    except (TypeError, ValueError):
+        p = DEFAULT_PORT
+    return p if 1024 <= p <= 65535 else DEFAULT_PORT
+
+
+def redirect_uri(p: int | None = None) -> str:
+    """Must match a Redirect URI in your Spotify app's settings, exactly."""
+    return f"http://127.0.0.1:{p or port()}/callback"
 SCOPES = ("user-read-playback-state user-modify-playback-state user-read-currently-playing "
           "user-library-read user-library-modify playlist-read-private playlist-read-collaborative "
           "playlist-modify-private playlist-modify-public")
@@ -41,8 +56,12 @@ def connected() -> bool:
 
 
 # ------------------------------------------------------------------ login
-def login(timeout=300) -> str:
+def login(timeout=300, on_url=None) -> str:
+    """Sign in to Spotify in the browser. on_url(url) is called with the sign-in link first (so the
+    Settings window can offer it too, in case no browser opens)."""
     cid = _client_id()
+    p = port()
+    redirect = redirect_uri(p)
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     state = secrets.token_urlsafe(16)
@@ -65,11 +84,19 @@ def login(timeout=300) -> str:
         def log_message(self, *a):
             pass
 
-    server = http.server.HTTPServer(("127.0.0.1", 8888), Handler)
+    try:
+        server = http.server.HTTPServer(("127.0.0.1", p), Handler)
+    except OSError:
+        raise SpotifyError(
+            f"port {p} is already being used by another program on this PC. In Settings > API keys > Spotify, "
+            f"change the login port (for example to {p + 1 if p < 65535 else 8889}), add the address it shows "
+            "to your Spotify app's Redirect URIs, then press Connect Spotify again.") from None
     server.timeout = 1
     url = "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode({
-        "client_id": cid, "response_type": "code", "redirect_uri": REDIRECT, "scope": SCOPES,
+        "client_id": cid, "response_type": "code", "redirect_uri": redirect, "scope": SCOPES,
         "code_challenge_method": "S256", "code_challenge": challenge, "state": state})
+    if on_url:
+        on_url(url)
     webbrowser.open(url)
     print("A Spotify login page opened in your browser. Approve it there...")
     end = time.time() + timeout
@@ -80,7 +107,7 @@ def login(timeout=300) -> str:
         raise SpotifyError(f"login didn't complete ({got.get('error', 'timed out')})")
 
     r = requests.post("https://accounts.spotify.com/api/token", timeout=15, data={
-        "grant_type": "authorization_code", "code": got["code"], "redirect_uri": REDIRECT,
+        "grant_type": "authorization_code", "code": got["code"], "redirect_uri": redirect,
         "client_id": cid, "code_verifier": verifier})
     if r.status_code != 200:
         raise SpotifyError(f"token exchange failed: {r.text[:200]}")

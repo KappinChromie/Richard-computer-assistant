@@ -221,7 +221,21 @@ def text_loop(agent: Agent, tts: TTS | None):
             print(f"Richard: {reply}")
 
 
+def fix_child_environment():
+    """Packaged Linux app: the programs Richard opens (your browser, apps, folders) must get the
+    computer's own library path, not the app bundle's - otherwise e.g. Firefox loads Richard's older
+    bundled libraries and fails to start. Richard itself isn't affected: Linux only reads the library
+    path when a program starts."""
+    if paths.FROZEN and not paths.IS_WINDOWS:
+        orig = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig:
+            os.environ["LD_LIBRARY_PATH"] = orig
+        else:
+            os.environ.pop("LD_LIBRARY_PATH", None)
+
+
 def main():
+    fix_child_environment()
     ap = argparse.ArgumentParser()
     for flag in ("text", "speak", "check", "devices", "voices", "debug", "no_tray", "minimized",
                  "install_startup", "remove_startup", "install_shortcuts", "remove_shortcuts", "spotify_login",

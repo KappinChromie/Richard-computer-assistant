@@ -353,17 +353,61 @@ class SettingsWindow:
             lbl.config(text="Spotify: connected" if spotify.connected() else "Spotify: not connected yet")
         refresh()
 
+        # login port: Spotify sends you back to http://127.0.0.1:<port>/callback after you press Agree
+        pr = tk.Frame(box, bg=CARD)
+        pr.pack(fill="x", pady=(6, 0), before=r)          # right under the Client ID box
+        tk.Label(pr, text="Login port", bg=CARD, fg=FG, font=("Segoe UI", 10), width=27, anchor="w").pack(side="left")
+        port_var = tk.StringVar(value=str(spotify.port()))
+        tk.Entry(pr, textvariable=port_var, width=7, font=("Consolas", 10), relief="flat", bg="#11151d", fg=FG,
+                 insertbackground=FG).pack(side="left")
+        uri = tk.Label(box, text="", bg=CARD, fg=SUB, font=("Segoe UI", 8), anchor="w", justify="left",
+                       wraplength=500)
+        uri.pack(fill="x", before=r)
+
+        def port_changed(*_):
+            try:
+                n = int(port_var.get())
+            except ValueError:
+                n = 0
+            if not 1024 <= n <= 65535:
+                uri.config(text="Use a number from 1024 to 65535 (8888 normally works).", fg=WARN)
+                return
+            if n != spotify.port():
+                save_user_settings({"spotify": {"login_port": n}})
+            extra = "" if n == spotify.DEFAULT_PORT else "  (you changed the port, so add this new address there)"
+            uri.config(text=f"Your Spotify app's Redirect URI must be: {spotify.redirect_uri(n)}{extra}", fg=SUB)
+        port_var.trace_add("write", port_changed)
+        port_changed()
+        links = tk.Frame(box, bg=CARD)                     # shown while connecting: in case no browser opens
+
         def connect():
             if not keys.is_saved("SPOTIFY_CLIENT_ID"):
                 status.config(text="Lock in your Spotify Client ID first.", fg=WARN)
                 return
-            status.config(text="A Spotify page opened in your browser - press Agree there.", fg=SUB)
+            status.config(text="Opening the Spotify page in your browser - press Agree there.", fg=SUB)
+
+            def offer_link(url):
+                def ui():
+                    for w in links.winfo_children():
+                        w.destroy()
+                    tk.Label(links, text="No page opened?", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(side="left")
+                    tk.Button(links, text="Open it", relief="flat", command=lambda: open_url(url)).pack(
+                        side="left", padx=(6, 0))
+
+                    def copy():
+                        self.win.clipboard_clear()
+                        self.win.clipboard_append(url)
+                        status.config(text="Link copied: paste it into your browser and press Agree.", fg=SUB)
+                    tk.Button(links, text="Copy link", relief="flat", command=copy).pack(side="left", padx=(6, 0))
+                    links.pack(fill="x", pady=(4, 0))
+                self.root.after(0, ui)
 
             def done(res):
+                links.pack_forget()
                 status.config(text=("✗ " + str(res)) if isinstance(res, Exception) else "✓ " + res,
                               fg=BAD if isinstance(res, Exception) else OK)
                 refresh()
-            self._bg(spotify.login, done)
+            self._bg(lambda: spotify.login(on_url=offer_link), done)
 
         def disconnect():
             from . import storage

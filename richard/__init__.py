@@ -3,7 +3,7 @@ import threading
 
 from .paths import RESOURCES as ROOT    # where Richard's own files are (project folder or app bundle)
 
-__version__ = "1.5.1"
+__version__ = "1.5.2"
 REPO = "KappinChromie/Richard-computer-assistant"
 
 # Set while Richard is talking, so the mic ignores his own voice.
