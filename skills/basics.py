@@ -75,23 +75,53 @@ def open_app(name: Annotated[str, "Name of the application, e.g. 'spotify', 'dis
         app_name, (desktop_id, exec_line) = found
         linux.launch_app(desktop_id, exec_line)
         return f"Opened {app_name}."
-    if not IS_WINDOWS:
-        import shutil
-        if shutil.which(name.lower()):
-            subprocess.Popen([name.lower()], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return f"Opened {name}."
-        return f"Couldn't find an app called {name}."
-    if found:
+    if found and IS_WINDOWS:
         app_name, app_id = found
         launch(lambda: subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"]), background,
                _exe_hints(app_id, app_name, name))
         return f"Opened {app_name}{where}."
+    # not an installed app: maybe a Steam game, or (Linux) a Windows program under Wine
+    from richard import steam
+    game = steam.find(name)
+    if game:
+        steam.launch(game[1])
+        return f"Starting {game[0]} through Steam."
+    if not IS_WINDOWS:
+        import shutil
+
+        from richard import linux
+        if shutil.which(name.lower()):
+            subprocess.Popen([name.lower()], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return f"Opened {name}."
+        prog = linux.find_windows_program(name)
+        if prog:
+            try:
+                linux.run_windows_program(*prog)
+                return f"Opened {os.path.basename(prog[1])[:-4]} (a Windows program, with Wine)."
+            except RuntimeError as e:
+                return f"Found {name} as a Windows program, but {e}."
+        return (f"Couldn't find an app called {name}. (Windows programs need to be installed with Wine, "
+                "Bottles, Lutris or Steam first.)")
     try:
         launch(lambda: os.startfile(name), background, _exe_hints(name))   # things like "notepad", "cmd"
         return f"Opened {name}{where}."
     except OSError:
         return f"Couldn't find an app called {name}."
+
+
+@tool
+def play_steam_game(name: Annotated[str, "The game, e.g. 'Hollow Knight', 'cs2', 'Stardew Valley'"]) -> str:
+    """Start an installed Steam game (on Linux, Steam runs Windows games with Proton)."""
+    from richard import steam
+    game = steam.find(name)
+    if not game:
+        installed = sorted(steam.games())
+        if not installed:
+            return "I can't find any installed Steam games on this PC."
+        return f"I can't find {name} in your Steam library. Installed: {', '.join(installed[:25])}."
+    steam.launch(game[1])
+    return f"Starting {game[0]} through Steam."
 
 
 def _window_control() -> bool:

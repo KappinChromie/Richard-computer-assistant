@@ -70,12 +70,19 @@ def make(root, *, click_through: bool = False) -> tk.Toplevel:
     """A borderless, always-on-top window whose KEY_HEX pixels are see-through.
     It starts hidden: draw into it, set its shape (Linux), then show(win)."""
     argb = _argb(root)
+    cls = {} if IS_WINDOWS else {"class_": "RichardOverlay"}   # so desktops can tell these windows apart
     if argb:
         # 32-bit window, no background: nothing but the pixels we put in (see _put)
-        win = tk.Toplevel(root, visual="truecolor 32", colormap="new", background="")
+        win = tk.Toplevel(root, visual="truecolor 32", colormap="new", background="", **cls)
     else:
-        win = tk.Toplevel(root)
+        win = tk.Toplevel(root, **cls)
         win.configure(bg=KEY_HEX)
+    if not IS_WINDOWS:
+        try:
+            from . import desktop_linux
+            desktop_linux.setup_overlays()                  # e.g. Hyprland: no blur/shadow/border box
+        except Exception:  # noqa: BLE001
+            pass
     win.withdraw()
     win.overrideredirect(True)
     win.attributes("-topmost", True)
@@ -135,6 +142,11 @@ def keep_on_top(win: tk.Toplevel):
         try:
             win.lift()
         except tk.TclError:
+            pass
+        try:
+            from . import desktop_linux
+            desktop_linux.raise_overlays()                  # Hyprland: above the apps you open
+        except Exception:  # noqa: BLE001
             pass
 
 

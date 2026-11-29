@@ -75,7 +75,7 @@ def _grab(all_screens=True):
         return ImageGrab.grab(all_screens=all_screens)
     path = os.path.join(tempfile.gettempdir(), "richard-shot.png")
     if not linux.screenshot(path):
-        raise RuntimeError("couldn't take a screenshot (on Wayland, install grim or gnome-screenshot)")
+        raise RuntimeError("couldn't take a screenshot (on Wayland: install grim, or xdg-desktop-portal for your desktop)")
     img = Image.open(path)
     img.load()
     os.remove(path)
@@ -83,7 +83,7 @@ def _grab(all_screens=True):
 
 
 _CAN_SHOOT = IS_WINDOWS or not linux.wayland() or any(
-    linux.has(c) for c in ("grim", "gnome-screenshot", "spectacle", "xfce4-screenshooter"))
+    linux.has(c) for c in ("grim", "gnome-screenshot", "spectacle", "xfce4-screenshooter")) or linux.portal_available()
 
 
 @tool(when=_CAN_SHOOT)

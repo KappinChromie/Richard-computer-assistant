@@ -188,6 +188,14 @@ class Pet:
                 pass
         self.visible = True
         overlay.set_active(True)                             # Linux helpers: report the mouse quickly
+        from .paths import IS_WINDOWS
+        if not IS_WINDOWS and not getattr(self, "_diag_logged", False):
+            self._diag_logged = True
+            from . import desktop_linux
+            import logging
+            import threading as _t
+            _t.Thread(target=lambda: logging.getLogger("richard.pet").info(desktop_linux.diagnostics()),
+                      daemon=True).start()
         px, py = overlay.pointer(self.root)
         self.x, self.y = float(px), float(py)
         self._fit_monitor()

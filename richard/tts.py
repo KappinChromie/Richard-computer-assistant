@@ -34,14 +34,14 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _make_chime() -> bytes:
+def _make_chime(volume: int = 100) -> bytes:
     rate, buf = 22050, io.BytesIO()
     frames = bytearray()
     for freq, dur in ((880, 0.07), (1320, 0.09)):
         n = int(rate * dur)
         for i in range(n):
             env = min(1.0, i / 200, (n - i) / 400)
-            frames += struct.pack("<h", int(9000 * env * math.sin(2 * math.pi * freq * i / rate)))
+            frames += struct.pack("<h", int(9000 * volume / 100 * env * math.sin(2 * math.pi * freq * i / rate)))
     with wave.open(buf, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(frames)
     return buf.getvalue()
@@ -53,12 +53,20 @@ class TTS:
         self.engine = cfg.get("engine", "edge")
         self.voice = saved.get("voice", cfg.get("voice", "en-GB-RyanNeural"))
         self.rate = int(saved.get("rate", 0))          # percent faster/slower
+        self.volume = max(5, min(100, int(saved.get("volume", 100))))   # how loud he talks (% of full)
         self.lock = threading.Lock()
         self._stop = threading.Event()
-        self._chime = _make_chime()
+        self._chime_for = None
+        self._chime_wav = b""
+
+    @property
+    def _chime(self) -> bytes:
+        if self._chime_for != self.volume:              # the chime follows his voice volume
+            self._chime_wav, self._chime_for = _make_chime(self.volume), self.volume
+        return self._chime_wav
 
     def save_settings(self):
-        storage.save("voice", {"voice": self.voice, "rate": self.rate})
+        storage.save("voice", {"voice": self.voice, "rate": self.rate, "volume": self.volume})
 
     def stop(self):
         if speaking.is_set():
@@ -122,6 +130,7 @@ class TTS:
         try:
             if _mci(f'open "{path}" type mpegvideo alias {alias}', None, 0, None) != 0:
                 raise RuntimeError("could not open audio")
+            _mci(f"setaudio {alias} volume to {self.volume * 10}", None, 0, None)    # 0-1000
             _mci(f"play {alias}", None, 0, None)
             while not self._stop.is_set():
                 _mci(f"status {alias} mode", status, 64, None)
@@ -141,6 +150,10 @@ class TTS:
         import miniaudio
         dec = miniaudio.decode(data, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
         samples = dec.samples
+        if self.volume < 100:                                  # quieter: scale the samples
+            import array
+            f = self.volume / 100
+            samples = array.array("h", (int(s * f) for s in samples))
         stop = self._stop
 
         def stream():
@@ -167,7 +180,10 @@ class TTS:
         if not tool:
             log.warning("no offline voice on this system (install espeak-ng)")
             return
-        args = [tool, "-s", str(int(175 * (1 + self.rate / 100))), text] if "espeak" in tool else [tool, "-w", text]
+        if "espeak" in tool:
+            args = [tool, "-s", str(int(175 * (1 + self.rate / 100))), "-a", str(self.volume), text]
+        else:                                           # spd-say: volume -100..100, 0 = normal
+            args = [tool, "-w", "-i", str(self.volume - 100), text]
         p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         while p.poll() is None:
             if self._stop.is_set():
@@ -184,6 +200,7 @@ class TTS:
             pass
         v = comtypes.client.CreateObject("SAPI.SpVoice")
         v.Rate = max(-10, min(10, self.rate // 10))
+        v.Volume = self.volume                          # 0-100
         v.Speak(text, 1)                                # async
         while not v.WaitUntilDone(50):
             if self._stop.is_set():

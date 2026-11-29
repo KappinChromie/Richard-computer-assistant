@@ -5,6 +5,7 @@ Works across Ubuntu/Debian/Mint/Arch, X11 and Wayland, GNOME/KDE/Cinnamon/XFCE/w
 import configparser
 import fcntl
 import glob
+import json
 import os
 import re
 import shlex
@@ -84,23 +85,70 @@ def clipboard_available() -> bool:
     return (wayland() and has("wl-paste")) or has("xclip") or has("xsel")
 
 
+def _ydotool_ready() -> bool:
+    return has("ydotool") and any(os.path.exists(p) for p in (
+        os.environ.get("YDOTOOL_SOCKET", ""), "/tmp/.ydotool_socket",
+        f"/run/user/{os.getuid()}/.ydotool_socket"))
+
+
 def typing_tool() -> list[str] | None:
-    if not wayland() and has("xdotool"):
-        return ["xdotool", "type", "--delay", "8", "--"]
-    if wayland() and desktop() in ("sway", "hyprland") and has("wtype"):
+    """The command that types into the focused window (None = none available)."""
+    if not wayland():
+        return ["xdotool", "type", "--delay", "8", "--"] if has("xdotool") else None
+    # Wayland: xdotool would only reach X11 apps, so try the Wayland ways first
+    if desktop() != "gnome" and has("wtype"):                   # Hyprland, Sway, KDE, ... (not GNOME)
         return ["wtype", "--"]
-    if has("ydotool") and os.path.exists(os.environ.get("YDOTOOL_SOCKET", "/tmp/.ydotool_socket")):
+    if _ydotool_ready():
         return ["ydotool", "type", "--"]
-    if has("xdotool") and os.environ.get("DISPLAY"):           # XWayland apps still accept it
-        return ["xdotool", "type", "--delay", "8", "--"]
     return None
+
+
+def can_type() -> bool:
+    return typing_tool() is not None or (desktop() == "hyprland" and (has("wl-copy") or has("xclip"))) or \
+        (has("xdotool") and bool(os.environ.get("DISPLAY")))
 
 
 def type_text(text: str):
     tool = typing_tool()
-    if not tool:
-        raise RuntimeError("no typing tool found (xdotool on X11, wtype on Sway/Hyprland, or ydotool)")
-    run(tool + [text], timeout=30)
+    if tool:
+        try:
+            run(tool + [text], timeout=30)
+            return
+        except Exception:  # noqa: BLE001 - e.g. wtype on a desktop without a virtual keyboard
+            if not wayland():
+                raise
+    if desktop() == "hyprland" and (has("wl-copy") or has("xclip")):
+        return _hyprland_paste(text)
+    if has("xdotool") and os.environ.get("DISPLAY"):           # last resort: reaches X11 apps only
+        run(["xdotool", "type", "--delay", "8", "--", text], timeout=30)
+        return
+    raise RuntimeError("no way to type here: install wtype (Hyprland/Sway/KDE), ydotool, or xdotool (X11)")
+
+
+def _hyprland_paste(text: str):
+    """Hyprland without wtype: put the text on the clipboard and have Hyprland press Ctrl+V in the
+    focused window (terminals get Ctrl+Shift+V). The old clipboard comes back afterwards."""
+    import time
+
+    from . import desktop_linux
+    try:
+        old = clipboard_get()
+    except Exception:  # noqa: BLE001
+        old = None
+    clipboard_set(text)
+    time.sleep(0.15)
+    h = desktop_linux.desk().helper
+    active = {}
+    try:
+        active = json.loads(h._ask("j/activewindow") or "{}")
+    except Exception:  # noqa: BLE001
+        pass
+    terminal = any(t in str(active.get("class", "")).lower() for t in
+                   ("kitty", "alacritty", "foot", "wezterm", "konsole", "terminal", "ghostty", "xterm"))
+    h._ask("dispatch sendshortcut " + ("CTRL SHIFT, V," if terminal else "CTRL, V,") + " activewindow")
+    if old is not None:
+        time.sleep(0.4)
+        clipboard_set(old)
 
 
 # ------------------------------------------------------------------ apps (.desktop files)
@@ -113,7 +161,9 @@ def list_apps() -> dict[str, tuple[str, str]]:
     """{lowercase name: (desktop-file id, Exec line)} for apps shown in menus."""
     apps = {}
     for d in APP_DIRS:
-        for f in glob.glob(os.path.join(os.path.expanduser(d), "*.desktop")):
+        base = os.path.expanduser(d)
+        # sub-folders too: Wine, Bottles, Lutris and Steam put Windows programs and games in there
+        for f in glob.glob(os.path.join(base, "**", "*.desktop"), recursive=True):
             cp = configparser.ConfigParser(interpolation=None, strict=False)
             try:
                 cp.read(f, encoding="utf-8")
@@ -124,16 +174,63 @@ def list_apps() -> dict[str, tuple[str, str]]:
                 continue
             name = e.get("Name", "").strip()
             if name:
-                apps.setdefault(name.lower(), (os.path.basename(f), e.get("Exec", "")))
+                # the desktop-file ID: path inside the folder, with "/" -> "-" (what gtk-launch wants)
+                desktop_id = os.path.relpath(f, base).replace(os.sep, "-")
+                apps.setdefault(name.lower(), (desktop_id, e.get("Exec", "")))
     return apps
 
 
 def launch_app(desktop_id: str, exec_line: str):
     if has("gtk-launch"):
-        subprocess.Popen(["gtk-launch", desktop_id[:-8]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return
+        p = subprocess.run(["gtk-launch", desktop_id[:-8]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10)
+        if p.returncode == 0:
+            return
     cmd = re.sub(r"%[fFuUdDnNickvm]", "", exec_line).strip()
     subprocess.Popen(shlex.split(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+# ------------------------------------------------------------------ Windows programs (Wine)
+def wine_prefixes() -> list[str]:
+    """Wine "bottles" on this PC: the default one, Bottles, Lutris and PlayOnLinux style folders."""
+    home = os.path.expanduser("~")
+    cands = [f"{home}/.wine"] + glob.glob(f"{home}/.local/share/wineprefixes/*") + \
+        glob.glob(f"{home}/.local/share/bottles/bottles/*") + \
+        glob.glob(f"{home}/.var/app/com.usebottles.bottles/data/bottles/bottles/*") + \
+        glob.glob(f"{home}/Games/*") + glob.glob(f"{home}/.PlayOnLinux/wineprefix/*")
+    return [p for p in cands if os.path.isdir(os.path.join(p, "drive_c"))]
+
+
+def find_windows_program(name: str) -> tuple[str, str] | None:
+    """(wine prefix, .exe path) for a Windows program installed under Wine, matched by name."""
+    import difflib
+    q = re.sub(r"[^a-z0-9]", "", name.lower())
+    if len(q) < 2:
+        return None
+    best, best_score = None, 0.0
+    skip = re.compile(r"unins|setup|install|update|crash|helper|redist|vcredist|dxsetup", re.I)
+    for prefix in wine_prefixes():
+        for sub in ("Program Files", "Program Files (x86)", "users/*/AppData/Local"):
+            for exe in glob.glob(os.path.join(prefix, "drive_c", sub, "*", "**", "*.exe"), recursive=True)[:3000]:
+                stem = os.path.basename(exe)[:-4]
+                if skip.search(stem):
+                    continue
+                folder = os.path.basename(os.path.dirname(exe))
+                for label in (stem, folder):
+                    s = re.sub(r"[^a-z0-9]", "", label.lower())
+                    score = 1.0 if s == q else 0.9 if q in s or s in q else \
+                        difflib.SequenceMatcher(None, q, s).ratio()
+                    if score > best_score:
+                        best, best_score = (prefix, exe), score
+    return best if best_score >= 0.75 else None
+
+
+def run_windows_program(prefix: str, exe: str):
+    if not has("wine"):
+        raise RuntimeError("Wine isn't installed (needed for Windows programs)")
+    env = dict(os.environ, WINEPREFIX=prefix)
+    subprocess.Popen(["wine", exe], env=env, cwd=os.path.dirname(exe), stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 # (windows: see richard/desktop_linux.py)
@@ -260,7 +357,8 @@ def trash_empty():
 
 
 def screenshot(path: str) -> bool:
-    """Save a screenshot. X11: Pillow. Wayland: the desktop's own tool."""
+    """Save a screenshot. X11: Pillow. Wayland: the desktop's own tool, or the desktop portal
+    (the standard screenshot service every modern Wayland desktop has: GNOME, KDE, Hyprland...)."""
     if not wayland():
         from PIL import ImageGrab
         ImageGrab.grab(xdisplay=None).save(path)
@@ -274,7 +372,60 @@ def screenshot(path: str) -> bool:
                     return True
             except Exception:  # noqa: BLE001
                 continue
-    return False
+    return portal_screenshot(path)
+
+
+_PORTAL = "org.freedesktop.portal.Desktop"
+
+
+def portal_available() -> bool:
+    """Is the desktop portal there (running, or startable on demand)?"""
+    try:
+        from jeepney import DBusAddress, new_method_call
+        from jeepney.io.blocking import open_dbus_connection
+        bus = DBusAddress("/org/freedesktop/DBus", bus_name="org.freedesktop.DBus", interface="org.freedesktop.DBus")
+        with open_dbus_connection(bus="SESSION") as conn:
+            if conn.send_and_get_reply(new_method_call(bus, "NameHasOwner", "s", (_PORTAL,)), timeout=2).body[0]:
+                return True
+            names = conn.send_and_get_reply(new_method_call(bus, "ListActivatableNames"), timeout=2).body[0]
+            return _PORTAL in names
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def portal_screenshot(path: str, timeout: float = 30) -> bool:
+    """Screenshot through the desktop portal, non-interactively. (GNOME may ask once for permission.)"""
+    import secrets
+    import shutil
+    import urllib.parse
+    try:
+        from jeepney import DBusAddress, MatchRule, message_bus, new_method_call
+        from jeepney.io.blocking import open_dbus_connection
+        with open_dbus_connection(bus="SESSION") as conn:
+            token = "richard" + secrets.token_hex(6)
+            sender = conn.unique_name[1:].replace(".", "_")
+            handle = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
+            rule = MatchRule(type="signal", interface="org.freedesktop.portal.Request", member="Response", path=handle)
+            conn.send_and_get_reply(message_bus.AddMatch(rule), timeout=5)
+            with conn.filter(rule) as queue:
+                portal = DBusAddress("/org/freedesktop/portal/desktop", bus_name=_PORTAL,
+                                     interface="org.freedesktop.portal.Screenshot")
+                conn.send_and_get_reply(new_method_call(portal, "Screenshot", "sa{sv}", (
+                    "", {"handle_token": ("s", token), "interactive": ("b", False)})), timeout=10)
+                resp = conn.recv_until_filtered(queue, timeout=timeout)
+        code, results = resp.body
+        if code != 0 or "uri" not in results:
+            return False
+        src = urllib.parse.unquote(urllib.parse.urlparse(results["uri"][1]).path)
+        shutil.copyfile(src, path)
+        if "/Pictures/" in src or "/Screenshots/" in src:       # don't leave copies in your Pictures
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ------------------------------------------------------------------ appearance + settings

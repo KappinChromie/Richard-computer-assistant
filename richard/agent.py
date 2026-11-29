@@ -11,7 +11,7 @@ from .llm import LLM, AllProvidersFailed
 
 log = logging.getLogger("richard.agent")
 
-SYSTEM = """You are {name}, a helpful voice assistant running on the user's Windows PC.
+SYSTEM = """You are {name}, a helpful voice assistant running on the user's {os} PC.
 Everything you say is read aloud by a text-to-speech voice, so:
 - Keep replies short: usually one or two sentences.
 - Plain spoken English only. No markdown, lists, emoji, code or URLs.
@@ -22,11 +22,21 @@ something a tool didn't do. If no tool can do what's asked, say so honestly and 
 If a tool says it needs the user's confirmation, ask them and only call it again with
 confirmed=true after they clearly say yes.
 Never use remember to store passwords, PINs, card numbers or other secrets.
+When the user corrects you or explains what they meant ("you misunderstood", "that's not right, it's X",
+"when I say X I mean Y", how something is spelled), do what they meant AND save it with learn_about_user,
+so you get it right next time.
 Your desktop character is you: "follow me", "parkour", "chill out", "equip ...", tricks and games
 are about it. Its games never stop you from doing anything else the user asks.
 If the user says to do something "in the background" (or minimized, quietly, without showing it,
 "don't open it on my screen"), pass background=true to every tool you call that opens something.
 The current local date and time is {now}."""
+
+
+CORRECTION = re.compile(
+    r"\b(you misunderstood|you misheard|you got it wrong|you heard (me )?wrong|that'?s not (right|correct|what i "
+    r"(said|meant|asked))|that'?s (wrong|incorrect)|not what i (meant|said|asked)|wrong (one|song|playlist|app|"
+    r"person|thing|game)|no,? i (said|meant)|i meant|i said|when i say|it'?s spelled|spelled|you keep getting)\b",
+    re.I)
 
 
 def _more_skills_schema(missing: dict[str, str]) -> dict:
@@ -84,7 +94,8 @@ class Agent:
 
     def _system(self) -> str:
         now = datetime.now()
-        text = SYSTEM.format(name=self.name, now=f"{now:%A %d %B %Y, %I:%M %p} (ISO {now:%Y-%m-%dT%H:%M})")
+        from .paths import IS_WINDOWS
+        text = SYSTEM.format(name=self.name, os="Windows" if IS_WINDOWS else "Linux", now=f"{now:%A %d %B %Y, %I:%M %p} (ISO {now:%Y-%m-%dT%H:%M})")
         extra = tools.context_text()
         return f"{text}\n\n{extra}" if extra else text
 
@@ -92,6 +103,14 @@ class Agent:
         if time.monotonic() - self.last > self.idle_reset:
             self._compact()                 # new conversation, but remember recent exchanges
         self.last = time.monotonic()
+        from . import routines
+        routine = routines.expand(text, self.name)        # one of the user's own voice commands?
+        if routine:
+            log.info("routine triggered by %r", text)
+            text = routine
+        elif CORRECTION.search(text):                       # "you misunderstood me", "no, I meant..."
+            text += ("\n\n(The user is correcting you or clarifying what they mean: do what they meant, and "
+                     "save the clarification with learn_about_user so you get it right next time.)")
         prev_user = next((m["content"] for m in reversed(self.history) if m["role"] == "user"), "")
         self.history.append({"role": "user", "content": text})
         self._trim()

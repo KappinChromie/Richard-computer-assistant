@@ -115,8 +115,56 @@ class MusicWatcher(threading.Thread):
             pass
         return None
 
+    @staticmethod
+    def _pipewire_stream() -> str | None:
+        """PipeWire (no pactl): Spotify's playback stream, as a target for pw-record."""
+        import shutil
+        if not shutil.which("pw-dump") or not shutil.which("pw-record"):
+            return None
+        try:
+            for o in json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=5).stdout or "[]"):
+                props = ((o.get("info") or {}).get("props") or {})
+                if props.get("media.class") == "Stream/Output/Audio" and "spotify" in (
+                        str(props.get("application.name", "")) + str(props.get("application.process.binary", ""))).lower():
+                    return str(props.get("object.serial") or o.get("id"))
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pass
+        return None
+
+    @staticmethod
+    def _mpris_playing() -> bool:
+        """Is Spotify playing? Asked over D-Bus (MPRIS) - works without any audio tools."""
+        try:
+            from jeepney import DBusAddress, Properties
+            from jeepney.io.blocking import open_dbus_connection
+            with open_dbus_connection(bus="SESSION") as conn:
+                addr = DBusAddress("/org/mpris/MediaPlayer2", bus_name="org.mpris.MediaPlayer2.spotify",
+                                   interface="org.mpris.MediaPlayer2.Player")
+                reply = conn.send_and_get_reply(Properties(addr).get("PlaybackStatus"), timeout=1)
+                return bool(reply.body) and reply.body[0][1] == "Playing"
+        except Exception:  # noqa: BLE001 - Spotify not running, no D-Bus...
+            return False
+
+    def _open_meter(self):
+        """A process giving Spotify's audio as 8-bit samples, or None (PulseAudio tools, then PipeWire)."""
+        import shutil
+        if shutil.which("parec"):
+            idx = self._spotify_stream()
+            if idx is not None:
+                return subprocess.Popen(
+                    ["parec", f"--monitor-stream={idx}", "--raw", "--format=u8", "--channels=1",
+                     f"--rate={RATE}", "--latency-msec=40"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        target = self._pipewire_stream()
+        if target is not None:
+            return subprocess.Popen(["pw-record", "--target", target, "--format", "u8", "--channels", "1",
+                                     "--rate", str(RATE), "--latency", "40ms", "-"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return None
+
     def _run_linux(self):
-        proc, idx, looked = None, None, 0.0
+        import select
+        proc, looked, quiet_since = None, 0.0, None
+        mpris_beat = False                                  # no level meter: dance to a steady beat instead
         while True:
             if not self.active.is_set():
                 self.playing = False
@@ -126,23 +174,24 @@ class MusicWatcher(threading.Thread):
                 self.active.wait()
             now = time.monotonic()
             if proc is None:
-                if now - looked < 3:
-                    time.sleep(0.5)
+                if now - looked >= 3:
+                    looked = now
+                    try:
+                        proc = self._open_meter()
+                    except OSError:
+                        proc = None
+                    quiet_since = None
+                if proc is None:
+                    mpris_beat = self._mpris_playing() if now - looked < 0.1 else mpris_beat
+                    self._steady_beat(mpris_beat, now)
+                    time.sleep(0.25)
                     continue
-                looked, idx = now, self._spotify_stream()
-                if idx is None:
-                    self._feed(0.0, now)
-                    continue
-                try:
-                    proc = subprocess.Popen(
-                        ["parec", f"--monitor-stream={idx}", "--raw", "--format=u8", "--channels=1",
-                         f"--rate={RATE}", "--latency-msec=40"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                except OSError:                            # no parec: nothing to dance to
-                    looked = now + 3600
-                    continue
-            import select
             if not select.select([proc.stdout], [], [], 0.5)[0]:   # paused: the stream goes quiet
                 self._feed(0.0, time.monotonic())
+                quiet_since = quiet_since or now
+                if now - quiet_since > 6:                  # stream may have moved: look for it again
+                    proc.kill()
+                    proc = None
                 continue
             data = proc.stdout.read1(CHUNK)
             if not data:                                   # Spotify's stream ended (closed)
@@ -150,4 +199,12 @@ class MusicWatcher(threading.Thread):
                 proc = None
                 self._feed(0.0, time.monotonic())
                 continue
+            quiet_since = None
             self._feed(max(abs(b - 128) for b in data) / 128, time.monotonic())
+
+    def _steady_beat(self, playing: bool, now: float):
+        """Spotify is playing but we can't hear it: dance at ~120 BPM so he still dances."""
+        self.playing = playing
+        if playing and now - self.last_beat >= 0.5:
+            self.interval, self.last_beat = 0.5, now
+            self.beats += 1

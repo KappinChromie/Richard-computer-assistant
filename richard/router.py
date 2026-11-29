@@ -8,7 +8,7 @@ New skill files that aren't listed here are always sent, so nothing new gets los
 """
 import re
 
-CORE = {"basics", "info"}            # apps, websites, time, web answers, weather, news, maths
+CORE = {"basics", "info", "learning"}            # apps, websites, time, web answers, weather, news, maths
 
 GROUPS = {
     # group: (what it covers - shown to the AI, keywords that pull it in)
@@ -31,6 +31,8 @@ GROUPS = {
                     "click press button send message dm text reply email write doc docs document google discord "
                     "slack whatsapp teams telegram messenger gmail outlook fill form tab menu toggle enable disable "
                     "sign in log in compose post comment chat"),
+    "routines": ("the user's own voice commands (routines): save, list, delete",
+                 "routine routines shortcut shortcuts macro macros command commands vault"),
     "reminders": ("reminders and alarms at a time", "remind reminder reminders alarm alarms wake me"),
     "timers": ("countdown timers", "timer timers countdown"),
     "writing": ("type text for you, read/summarize/translate clipboard, copy drafts",
@@ -71,6 +73,7 @@ _PHRASES = {
     "pc": ("dark mode", "light mode", "night light", "do not disturb", "what's using"),
     "richard_self": ("show yourself", "follow me", "chill out", "done playing", "hide and seek", "take off"),
     "memory": ("shopping list", "to do"),
+    "routines": ("when i say", "whenever i say", "if i say", "when i tell you", "my routines"),
     "app_control": ("in the app", "in chrome", "in spotify", "turn on", "turn off", "and then", "and send",
                     "and write", "and type"),
 }

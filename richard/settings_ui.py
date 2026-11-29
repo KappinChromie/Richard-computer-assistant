@@ -105,7 +105,8 @@ class SettingsWindow:
         nb.pack(fill="both", expand=True, padx=8, pady=(8, 0))
         self.nb = nb
         for title, build in (("API keys", self._keys_tab), ("General", self._general_tab),
-                             ("Buddy", self._buddy_tab), ("Updates", self._updates_tab), ("About", self._about_tab)):
+                             ("Buddy", self._buddy_tab), ("Memory vault", self._vault_tab),
+                             ("Updates", self._updates_tab), ("About", self._about_tab)):
             outer = ttk.Frame(nb)
             nb.add(outer, text=title)
             build(self._scrollable(outer))
@@ -508,6 +509,27 @@ class SettingsWindow:
                 tts.rate = int(speed.get())
                 tts.save_settings()
         speed.bind("<ButtonRelease-1>", set_speed)
+        r = self._row(s, "Voice volume")
+        vol = tk.Scale(r, from_=5, to=100, resolution=5, orient="horizontal", length=220, bg=CARD, fg=FG,
+                       highlightthickness=0, troughcolor="#11151d")
+        vol.set(self._tts().volume if self._tts() else 100)
+        vol.pack(side="left")
+
+        def set_volume(e=None):
+            tts = self._tts()
+            if tts:
+                tts.volume = int(vol.get())
+                tts.save_settings()
+        vol.bind("<ButtonRelease-1>", set_volume)
+
+        def test_voice():
+            tts = self._tts()
+            if tts:
+                set_volume()
+                threading.Thread(target=tts.say, args=("This is how loud I'll be.",), daemon=True).start()
+        tk.Button(r, text="Test", relief="flat", padx=10, command=test_voice).pack(side="left", padx=(8, 0))
+        tk.Label(s, text="Only changes how loud Richard talks, not the rest of your PC.", bg=CARD, fg=SUB,
+                 font=("Segoe UI", 8), anchor="w").pack(fill="x")
 
         s = self._section(p, "You")
         info = cfg.get("info", {})
@@ -666,6 +688,111 @@ class SettingsWindow:
             status.config(text="This Wayland desktop doesn't let apps see other windows, so he walks along the "
                                "bottom of your screens. Log in with an X11 session for everything.")
             status.pack(fill="x", pady=(8, 0))
+
+    # ------------------------------------------------------------------ Memory vault
+    def _vault_tab(self, p):
+        """Your own voice commands (routines) and the facts Richard remembers about you."""
+        from . import routines, storage
+        s = self._section(p, "Your routines",
+                          "Your own voice commands. Say the phrase and Richard does the rest, using any of his "
+                          "skills. You can also just tell him: \"Richard, remember when I say 'wake up' to open "
+                          "Discord and Spotify.\"")
+        listing = tk.Frame(s, bg=CARD)
+        listing.pack(fill="x")
+        form = tk.Frame(s, bg=CARD)
+        form.pack(fill="x", pady=(10, 0))
+        status = tk.Label(s, text="", bg=CARD, fg=SUB, font=("Segoe UI", 9), anchor="w", wraplength=500,
+                          justify="left")
+        status.pack(fill="x", pady=(4, 0))
+
+        def entry(parent):
+            return tk.Entry(parent, font=("Segoe UI", 10), relief="flat", bg="#11151d", fg=FG, insertbackground=FG)
+
+        def show():
+            for w in listing.winfo_children():
+                w.destroy()
+            items = routines.all_routines()
+            if not items:
+                tk.Label(listing, text="No routines yet.", bg=CARD, fg=SUB, anchor="w").pack(fill="x")
+            for r in items:
+                row = tk.Frame(listing, bg="#1b2130", padx=8, pady=6)
+                row.pack(fill="x", pady=2)
+                tk.Button(row, text="Delete", relief="flat", padx=8,
+                          command=lambda t=r["trigger"]: (routines.delete(t), show(),
+                                                          status.config(text=f'Deleted "{t}".', fg=SUB))
+                          ).pack(side="right")
+                tk.Label(row, text=f'"{r["trigger"]}"', bg="#1b2130", fg=FG, font=("Segoe UI Semibold", 10),
+                         anchor="w").pack(fill="x")
+                tk.Label(row, text=r["actions"], bg="#1b2130", fg=SUB, font=("Segoe UI", 9), anchor="w",
+                         justify="left", wraplength=400).pack(fill="x")
+
+        r1 = self._row(form, "When I say")
+        trig = entry(r1)
+        trig.pack(side="left", fill="x", expand=True)
+        r2 = self._row(form, "Richard should")
+        acts = entry(r2)
+        acts.pack(side="left", fill="x", expand=True)
+        tk.Label(form, text="e.g.  When I say \"wake up\"  →  open Discord and Spotify, then tell me the weather",
+                 bg=CARD, fg=SUB, font=("Segoe UI", 8), anchor="w").pack(fill="x")
+
+        def add():
+            t, a = trig.get().strip(), acts.get().strip()
+            if not t or not a:
+                status.config(text="Fill in both: the phrase, and what Richard should do.", fg=WARN)
+                return
+            replaced, r = routines.save(t, a)
+            trig.delete(0, "end")
+            acts.delete(0, "end")
+            show()
+            status.config(text=f'✓ {"Updated" if replaced else "Added"}. Say "{r["trigger"]}" to use it.', fg=OK)
+        tk.Button(form, text="Add routine", relief="flat", bg=OK, fg="#10351f", font=("Segoe UI Semibold", 10),
+                  padx=12, command=add).pack(anchor="w", pady=(6, 0))
+        show()
+
+        # ---- facts ("remember I live in Chicago")
+        f = self._section(p, "Things Richard remembers about you",
+                          "Facts you asked him to remember, and what he's learned about how you talk (when you "
+                          "correct him or explain what you mean, he saves it here so he gets it right next time).")
+        facts_box = tk.Frame(f, bg=CARD)
+        facts_box.pack(fill="x")
+
+        def show_facts():
+            for w in facts_box.winfo_children():
+                w.destroy()
+            facts = storage.load("facts", [])
+            if not facts:
+                tk.Label(facts_box, text="Nothing yet. Say \"Richard, remember that...\"", bg=CARD, fg=SUB,
+                         anchor="w").pack(fill="x")
+            for i, fact in enumerate(facts):
+                row = tk.Frame(facts_box, bg=CARD)
+                row.pack(fill="x", pady=1)
+
+                def drop(i=i):
+                    items = storage.load("facts", [])
+                    if 0 <= i < len(items):
+                        items.pop(i)
+                        storage.save("facts", items)
+                    show_facts()
+                tk.Button(row, text="Forget", relief="flat", padx=8, command=drop).pack(side="right")
+                tag = {"clarification": "  (learned)", "correction": "  (learned from a correction)",
+                       "spelling": "  (spelling)", "preference": "  (preference)"}.get(fact.get("kind", ""), "")
+                tk.Label(row, text="• " + fact.get("fact", "") + tag, bg=CARD, fg=FG, anchor="w", justify="left",
+                         wraplength=420).pack(fill="x")
+        r3 = self._row(f, "Add something")
+        new_fact = entry(r3)
+        new_fact.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        def add_fact():
+            text = new_fact.get().strip()
+            if text:
+                items = storage.load("facts", [])
+                from datetime import datetime
+                items.append({"fact": text, "added": datetime.now().isoformat(timespec="minutes")})
+                storage.save("facts", items)
+                new_fact.delete(0, "end")
+                show_facts()
+        tk.Button(r3, text="Add", relief="flat", padx=10, command=add_fact).pack(side="left")
+        show_facts()
 
     # ------------------------------------------------------------------ Updates
     def _updates_tab(self, p):

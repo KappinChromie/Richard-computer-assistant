@@ -11,7 +11,7 @@ if IS_WINDOWS:
 else:
     from richard import linux
     get_clipboard, set_clipboard, type_unicode = linux.clipboard_get, linux.clipboard_set, linux.type_text
-    _CLIP, _TYPE = linux.clipboard_available(), linux.typing_tool() is not None
+    _CLIP, _TYPE = linux.clipboard_available(), linux.can_type()
 
 MAX_CLIP = 6000
 

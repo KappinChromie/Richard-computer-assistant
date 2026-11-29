@@ -2,6 +2,25 @@
 
 All notable changes to Richard. The newest version is at the top.
 
+## [1.6.0] - 2026-11-29
+
+### Added
+- **Routines (your own voice commands):** "Remember when I say 'wake up' to open Discord and Spotify" - from then on, saying the phrase does it all. Routines can use anything Richard can do, and work even if speech recognition gets the phrase slightly off.
+- **Memory vault:** a new Settings tab to see, add and delete your routines, and the facts Richard remembers about you.
+- **Richard learns from you:** when you correct him or explain what you mean ("you misunderstood me", "that's not right, it's X", "when I say my playlist I mean...", spellings), he does it and saves it to your Memory vault, so he gets it right next time.
+- **Steam games:** "Play Stardew Valley" starts any installed Steam game, on Windows and Linux (Proton handles Windows games on Linux). "Open ..." also finds Steam games.
+- **Linux: Windows programs** installed with Wine (and menu entries from Wine, Bottles, Lutris) can be opened by name.
+- **Voice volume:** Settings → General → Voice has a new slider for how loud Richard talks (and his chime), without changing the rest of your PC's sound. Press **Test** to hear it.
+
+### Fixed
+- **Parkour challenge:** a flag only counts when Richard actually reaches it (checked on screen). If he can't reach one after three tries, he says so instead of collecting it anyway.
+- **Hyprland:** the buddy's windows get Hyprland window rules (no blur, shadow, border or rounding: no more box around him) and are kept above the apps you open.
+- **Linux, Wayland: typing** now uses wtype/ydotool before xdotool (which can only type into X11 apps); on Hyprland it can also paste the text if neither is installed.
+- **Linux, Wayland: "what's on my screen?"** and the buddy's parkour inside apps now also work through the desktop's screenshot portal when grim isn't installed.
+- **Linux: dancing to Spotify** also works with PipeWire's own tools, and falls back to a steady beat (using Spotify's "now playing" status) when no audio tool is available.
+- **Linux:** app search now looks in sub-folders of the app menus, and his instructions no longer say he's on Windows.
+- Linux log now records what the buddy can see on your desktop (helper, windows, screen reading) to make problems easier to fix.
+
 ## [1.5.3] - 2026-11-28
 
 ### Fixed

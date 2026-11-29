@@ -74,9 +74,27 @@ def grab(region: tuple[int, int, int, int]) -> Image.Image:
     # Sway / Hyprland: grim, in the compositor's coordinates, scaled back to ours
     cl, ct = desktop_linux.to_compositor(l, t)
     cr, cb = desktop_linux.to_compositor(r, b)
-    png = subprocess.run(["grim", "-g", f"{int(cl)},{int(ct)} {max(1, int(cr - cl))}x{max(1, int(cb - ct))}", "-"],
-                         capture_output=True, timeout=5, check=True).stdout
-    return Image.open(io.BytesIO(png)).convert("RGB").resize((r - l, b - t))
+    import shutil
+    if shutil.which("grim"):
+        png = subprocess.run(["grim", "-g", f"{int(cl)},{int(ct)} {max(1, int(cr - cl))}x{max(1, int(cb - ct))}",
+                              "-"], capture_output=True, timeout=5, check=True).stdout
+        return Image.open(io.BytesIO(png)).convert("RGB").resize((r - l, b - t))
+    # no grim: the desktop portal (whole screen), then cut out our region
+    import tempfile
+
+    from . import linux
+    path = os.path.join(tempfile.gettempdir(), "richard-vision.png")
+    if not linux.portal_screenshot(path, timeout=10):
+        raise RuntimeError("no way to read the screen here (install grim)")
+    try:
+        full = Image.open(path).convert("RGB")
+    finally:
+        os.remove(path)
+    mons = desktop_linux.monitors()
+    vl, vt = min(m.l for m in mons), min(m.t for m in mons)
+    vr, vb = max(m.r for m in mons), max(m.b for m in mons)
+    full = full.resize((vr - vl, vb - vt))                  # portal image -> our coordinates
+    return full.crop((l - vl, t - vt, r - vl, b - vt))
 
 
 def find_lines(region: tuple[int, int, int, int], min_h: int = 90, min_v: int = 80,

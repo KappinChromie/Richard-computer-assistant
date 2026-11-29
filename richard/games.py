@@ -186,6 +186,7 @@ class ParkourChallenge:
         self.pet, self.root = pet, pet.root
         self.prev_mode = pet.mode
         self.state = "setup"
+        self.got = 0                                        # flags really collected
         self.timer = None
         self.result = None
         mon = _monitor_at(pet.x, pet.y - 10)
@@ -213,25 +214,51 @@ class ParkourChallenge:
         self._next()
 
     def _next(self):
-        left = [f for f in self.flags if f.win.winfo_exists()]
+        left = [f for f in self.flags if f.win.winfo_exists() and getattr(f, "tries", 0) < 3]
         if not left:
             return self._finish()
         f = min(left, key=lambda f: abs(f.x - self.pet.x) + abs(f.y - self.pet.y))   # nearest first
         self.target = f
         self.pet.runner.go_to(f.x, f.y, on_arrive=self._got)
 
+    def _touching(self, f) -> bool:
+        """Is Richard really touching the flag - on screen, not just on paper? Compares where both
+        windows actually are, and his body (not the empty space around him) against the flag."""
+        try:
+            p, w = self.pet.win, f.win
+            px, py, pw, ph = p.winfo_rootx(), p.winfo_rooty(), p.winfo_width(), p.winfo_height()
+            fx, fy, fw, fh = w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()
+        except tk.TclError:
+            return False
+        bl, br, bt, bb = px + pw * 0.25, px + pw * 0.75, py + ph * 0.25, py + ph
+        near = abs(f.x - self.pet.x) < 40 * self.pet.px / 3 and abs(f.y - self.pet.y) < 30 * self.pet.px / 3
+        return near and bl < fx + fw and fx < br and bt < fy + fh and fy < bb
+
     def _got(self):
         f = self.target
-        if abs(f.x - self.pet.x) < 60 * self.pet.px / 3 and abs(f.y - self.pet.y) < 40 * self.pet.px / 3:
+        if self._touching(f):
             f.destroy()
             self.flags.remove(f)
-        else:                                               # missed it (flag moved?) - try again
-            pass
+            self.got += 1
+        else:                                               # didn't actually reach it: try again (3 times)
+            f.tries = getattr(f, "tries", 0) + 1
+            import logging
+            logging.getLogger("richard.games").info(
+                "flag %d not reached (try %d): flag at %d,%d, Richard at %d,%d", f.number, f.tries, f.x, f.y,
+                self.pet.x, self.pet.y)
         self._next()
 
     def _finish(self):
         elapsed = time.monotonic() - self.t0
         self.state = "done"
+        if self.got < 3:
+            self.timer.set(f"Richard got {self.got} of 3 flags ({3 - self.got} out of reach) in {_fmt(elapsed)}")
+            self.timer.close_after(8000)
+            for f in self.flags:
+                f.destroy()
+            self.flags = []
+            self.root.after(8000, lambda: self.pet.end_game(self))
+            return
         self.timer.set(f"Richard got all 3 flags in {_fmt(elapsed)}!")
         self.timer.close_after(8000)
         from .pet import TRICKS

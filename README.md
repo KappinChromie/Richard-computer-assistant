@@ -61,13 +61,15 @@ If it won't open:
 | Install | Switches on |
 |---|---|
 | `wl-clipboard` (Wayland) or `xclip` (X11) | Reading and copying your clipboard, summarize/translate what you copied |
-| `xdotool` (X11) or `wtype` (Wayland) | Typing what you dictate |
+| `xdotool` (X11), `wtype` (Hyprland, Sway, KDE) or `ydotool` (any desktop) | Typing what you dictate (on Hyprland, Richard can also paste without these) |
 | `playerctl` | Play/pause/skip for any music or video player |
 | `espeak-ng` | The offline voice |
-| `grim` (wlroots Wayland desktops) | Screenshots and "what's on my screen?" |
+| `grim` (Hyprland, Sway) | Screenshots, "what's on my screen?" and the buddy's parkour on things inside apps. Without it, Richard uses your desktop's screenshot portal if it has one |
+| `pipewire` tools or `libpulse` (`pactl`, `parec`) | The buddy dancing on the beat of Spotify (without them he still dances, to a steady beat) |
+| `wine` | Opening Windows programs you've installed with Wine |
 
-Ubuntu, Mint and Debian: `sudo apt install wl-clipboard xclip xdotool playerctl espeak-ng`
-Arch: `sudo pacman -S wl-clipboard xclip xdotool playerctl espeak-ng`
+Ubuntu, Mint and Debian: `sudo apt install wl-clipboard xclip xdotool wtype playerctl espeak-ng grim pulseaudio-utils`
+Arch: `sudo pacman -S wl-clipboard xclip xdotool wtype playerctl espeak-ng grim libpulse`
 
 ### 🤵 The desktop buddy on Linux
 
@@ -127,6 +129,8 @@ Richard can play anything on Spotify, skip, like songs, add to your queue, and c
 | "Open my downloads folder" / "Find my resume" | Folders and files |
 | "Turn the volume down a bit" / "Mute" / "Next song" | Volume and media |
 | "Open Discord and send 'running late' to Sam" / "Open a Google Doc and write a packing list for camping" / "Turn on dark theme in Discord's settings" | Using apps for you (Windows) |
+| "Play Stardew Valley" / "Launch Assetto Corsa" | Your Steam games (Windows and Linux) |
+| "When I say my playlist I mean Late Night Drive" / "That's not right, it's spelled K-A-Y-L-E-E" | Richard learns how you talk and saves it |
 | "Turn Discord down" / "Mute Chrome" / "Set Firefox to 30 percent" / "What's playing sound?" | One app's volume (like the volume mixer) |
 | "Play Mr Brightside" / "Play my liked songs" / "What song is this?" / "Like this song" | Spotify (Premium) |
 | "Set a 10 minute timer" / "Remind me to call mom at 6pm" / "Wake me up at 7 on weekdays" | Timers, reminders, alarms |
@@ -134,6 +138,15 @@ Richard can play anything on Spotify, skip, like songs, add to your queue, and c
 | "Type: see you at 5" / "Summarize what I copied" / "Translate my clipboard to Spanish" | Writing |
 | "What's using my CPU?" / "Take a screenshot" / "What's on my screen?" / "Dark mode on" | Your PC |
 | "Talk faster" / "Change your voice to something American" | His voice |
+| "Remember when I say 'wake up' to open Discord and Spotify" / "What are my routines?" | Your own voice commands (routines) |
+
+### 🗝️ Your own voice commands (routines)
+
+Teach Richard a phrase and what to do: *"Richard, remember when I say 'wake up' to open Discord and Spotify, then tell me the weather."* From then on, saying *"Richard, wake up"* does all of it. A routine can use anything Richard can do.
+
+**He learns from you, too.** When you correct him or explain what you mean (*"you misunderstood me"*, *"that's not right, it's X"*, *"when I say my playlist I mean Late Night Drive on Spotify"*, how a name is spelled), he does what you meant and saves it, so he gets it right next time.
+
+See, add and delete your routines and everything he remembers or has learned about you in **Settings → Memory vault**, or just ask *"What are my routines?"* / *"Delete my wake up routine."*
 
 ### 🖱️ Using apps for you (Windows)
 
@@ -195,6 +208,7 @@ Click the **⚙** in Richard's window:
 |---|---|
 | **API keys** | Add, lock in or reset your keys, or connect your own AI server |
 | **General** | Microphone, wake word, sensitivity, voice and speed, °F/°C, home city, start when you log in |
+| **Memory vault** | Your routines (own voice commands) and the facts Richard remembers about you |
 | **Buddy** | Size, parkour inside apps, dancing, bedtime (Linux: what works on your desktop, and the GNOME/KDE helper) |
 | **Updates** | Richard checks for new versions automatically and asks before updating. You can also press **Check for updates**. |
 

@@ -16,12 +16,21 @@ def _facts_for_prompt() -> str:
     facts = storage.load("facts", [])
     if not facts:
         return ""
-    return "Things you remember about the user:\n" + "\n".join(f"- {f['fact']}" for f in facts)
+    learned = [f for f in facts if f.get("kind") in ("clarification", "correction", "spelling", "preference")]
+    plain = [f for f in facts if f not in learned]
+    out = []
+    if learned:
+        out.append("What the user means and how they like things (always follow these):\n"
+                   + "\n".join(f"- {f['fact']}" for f in learned))
+    if plain:
+        out.append("Things you remember about the user:\n" + "\n".join(f"- {f['fact']}" for f in plain))
+    return "\n".join(out)
 
 
 @tool
 def remember(fact: Annotated[str, "The fact, as a short sentence, e.g. 'The user's home city is Dallas'"]) -> str:
-    """Remember a fact about the user permanently (preferences, names, home city...). Never secrets."""
+    """Remember a fact about the user permanently (preferences, names, home city...). Never secrets.
+    Not for 'when I say X, do Y' - that's a routine (save_routine)."""
     facts = storage.load("facts", [])
     facts.append({"fact": fact.strip(), "added": datetime.now().isoformat(timespec="minutes")})
     storage.save("facts", facts)

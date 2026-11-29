@@ -627,6 +627,37 @@ class _Hypr(_Helper):
     def close(self, wid):
         self._ask(f"dispatch closewindow address:0x{int(wid):x}")
 
+    # ---- the buddy's own windows: no blur/shadow/border box around him, and kept on top
+    RULES_V2 = ["noblur", "noshadow", "noborder", "norounding", "nodim", "noanim", "nofocus", "noinitialfocus"]
+    RULES_NEW = ["no_blur on", "no_shadow on", "border_size 0", "rounding 0", "no_dim on", "no_anim on",
+                 "no_focus on", "no_initial_focus on"]
+
+    def setup_overlays(self, cls: str):
+        """Window rules for our see-through windows (blur/shadow/border/rounding would draw a box)."""
+        done = []
+        for rule, new in zip(self.RULES_V2, self.RULES_NEW):
+            for cmd in (f"keyword windowrulev2 {rule},class:^({cls})$",          # Hyprland up to 0.52
+                        f"keyword windowrule {rule},class:^({cls})$",
+                        f"keyword windowrule match:class ^({cls})$, {new}"):    # Hyprland 0.53+
+                try:
+                    if self._ask(cmd).strip().lower() == "ok":
+                        done.append(rule)
+                        break
+                except Exception:  # noqa: BLE001
+                    break
+        log.info("Hyprland window rules for the buddy: %s", ", ".join(done) or "none accepted")
+        self._ztop = True
+
+    def raise_overlays(self, cls: str):
+        """Keep our windows above the apps you open."""
+        if not getattr(self, "_ztop", True):
+            return
+        try:
+            if self._ask(f"dispatch alterzorder top,class:^({cls})$").strip().lower() != "ok":
+                self._ztop = False
+        except Exception:  # noqa: BLE001
+            self._ztop = False
+
 
 # ---------------------------------------------------------------- Sway (i3 IPC)
 class _Sway(_Helper):
@@ -786,7 +817,10 @@ class _Desktop:
                     st = h.state()
                     mp = _Mapper(st.get("monitors", []), self.xmons())
             except Exception as e:  # noqa: BLE001
-                log.debug("desktop helper failed: %s", e)
+                now = time.monotonic()
+                if now - getattr(self, "_warned", 0) > 60:             # say so (once a minute, not every frame)
+                    self._warned = now
+                    log.warning("%s helper isn't answering: %s", h.name, e)
                 st = mp = None
             self._state = (time.monotonic(), st, mp)
             return st, mp
@@ -942,9 +976,47 @@ def close(wid) -> bool:
         return False
 
 
+OVERLAY_CLASS = "RichardOverlay"           # window class of the buddy, flags, rope... (see overlay.py)
+_overlays_set_up = False
+
+
+def setup_overlays():
+    """Once: desktop-specific settings for our see-through windows (Hyprland window rules)."""
+    global _overlays_set_up
+    if _overlays_set_up:
+        return
+    _overlays_set_up = True
+    h = desk().helper
+    if isinstance(h, _Hypr) and h.ready():
+        threading.Thread(target=h.setup_overlays, args=(OVERLAY_CLASS,), daemon=True).start()
+
+
+def raise_overlays():
+    h = desk().helper
+    if isinstance(h, _Hypr):
+        h.raise_overlays(OVERLAY_CLASS)
+
+
 def to_compositor(x, y) -> tuple[float, float]:
     st, mp = desk().helper_state(2.0)
     return mp.unpoint(x, y) if mp is not None else (x, y)
+
+
+def diagnostics() -> str:
+    """One log line about what the buddy can see here (for bug reports)."""
+    try:
+        d = desk()
+        caps = capabilities()
+        mons = monitors()
+        wins = windows()
+        from . import vision
+        return (f"desktop: {caps['session']}, helper: {caps['helper'] or 'none'} "
+                f"({'ok' if caps['helper_ready'] else 'not answering'}), monitors: "
+                f"{', '.join(f'{m.r - m.l}x{m.b - m.t}@{m.l},{m.t}' for m in mons)}, windows seen: {len(wins)}, "
+                f"screen reading: {'yes' if vision.available() else 'no'}, X server: "
+                f"{'XWayland' if d.kind != 'x11' else 'X11'}")
+    except Exception as e:  # noqa: BLE001
+        return f"desktop diagnostics failed: {e}"
 
 
 def capabilities() -> dict:
