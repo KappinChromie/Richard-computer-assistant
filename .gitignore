@@ -1,0 +1,16 @@
+﻿# secrets and personal data - never commit
+.env
+data/
+*.log
+
+# environment, models, build output
+.venv/
+models/
+build/
+dist/
+__pycache__/
+*.pyc
+*.tmp
+
+# private backups (e.g. the full git history before it was flattened)
+backups/

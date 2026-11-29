@@ -1,0 +1,129 @@
+name: Release
+
+# Push a tag like v1.2.0 (matching richard/__init__.py __version__) to build and publish a release
+# with a Windows installer, a Windows portable zip, and a Linux AppImage.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Check the tag matches the app version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          code=$(grep -oP '__version__ = "\K[^"]+' richard/__init__.py)
+          [ "$tag" = "$code" ] || { echo "Tag v$tag doesn't match __version__ $code"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+      - name: Get the speech model
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force models | Out-Null
+          Invoke-WebRequest https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -OutFile model.zip
+          Expand-Archive model.zip -DestinationPath models -Force
+      - name: Make the icon
+        run: python -c "from richard.icon import ensure_ico; print(ensure_ico())"
+      - name: Build Richard.exe
+        run: pyinstaller richard.spec --noconfirm
+      - name: Self-test the built app
+        shell: pwsh
+        env:
+          RICHARD_HOME: ${{ runner.temp }}/richard-home
+        run: |
+          $p = Start-Process dist/Richard/Richard.exe -ArgumentList "--selftest" -Wait -PassThru
+          Get-Content "$env:RICHARD_HOME/data/selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "self-test failed" }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:VERSION" installer\richard.iss
+      - name: Portable zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/Richard/* -DestinationPath "dist/Richard-$env:VERSION-Windows-portable.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Richard-*-Setup.exe
+            dist/Richard-*-Windows-portable.zip
+
+  linux:
+    needs: version
+    # build on the oldest supported Ubuntu so the AppImage runs on older distros too
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: System libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libportaudio2 tk8.6 libfuse2
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+      - name: Get the speech model
+        run: |
+          mkdir -p models
+          curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          unzip -q model.zip -d models
+      - name: Make the icons
+        run: python -c "from richard.icon import ensure_ico, ensure_png; print(ensure_ico(), ensure_png())"
+      - name: Build Richard
+        run: pyinstaller richard.spec --noconfirm
+      - name: Build the AppImage
+        run: bash packaging/build_appimage.sh "$VERSION"
+      - name: Self-test the AppImage
+        env:
+          RICHARD_HOME: ${{ runner.temp }}/richard-home
+        run: |
+          chmod +x dist/Richard-*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ./dist/Richard-$VERSION-x86_64.AppImage --selftest || { cat "$RICHARD_HOME/data/selftest.txt"; exit 1; }
+          cat "$RICHARD_HOME/data/selftest.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/Richard-*-x86_64.AppImage
+
+  publish:
+    needs: [version, windows, linux]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: cd out && sha256sum Richard-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Patch notes from CHANGELOG.md
+        run: python3 tools/release_notes.py "$VERSION" > notes.md
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "Richard $VERSION" --notes-file notes.md

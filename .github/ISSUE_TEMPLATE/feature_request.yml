@@ -1,0 +1,16 @@
+name: 💡 Feature idea
+description: Suggest something new for Richard or his buddy
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should Richard do? What would you say to him?
+      placeholder: '"Richard, ..." and then he would...'
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it be useful or fun?

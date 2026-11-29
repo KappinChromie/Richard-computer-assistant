@@ -1,0 +1,104 @@
+# Changelog
+
+All notable changes to Richard. The newest version is at the top.
+
+## [1.5.0] - 2026-11-28
+
+Same features as 1.4.1 (including the fix for Richard closing on Arch Linux), under a new license.
+
+### Changed
+- **New license:** Richard is free for personal and other non-commercial use under the PolyForm Strict License 1.0.0. Commercial use needs a paid license (email kappinchromie@gmail.com), and sharing copies or making changed versions isn't allowed. Older versions are no longer available to download.
+
+## [1.4.1] - 2026-11-28
+
+### Fixed
+- **Linux (Arch and other newer distros): Richard closed straight away when opening the microphone.** The AppImage carried its own older copies of the system's sound, X11 and font libraries, which clashed with newer audio plugins (e.g. PipeWire's). It now uses your system's own copies.
+- If the microphone can't be opened, Richard now stays open and tells you why, instead of closing.
+- Crashes now leave a report (`crash.log` next to `richard.log`), so problems are easier to fix.
+
+## [1.4.0] - 2026-11-28
+
+### Added
+- **Richard can use your apps for you (Windows).** Ask for things that happen inside an app, even several steps in a row: "Open Discord and send 'running late' to Sam", "Open a Google Doc and write a packing list", "Turn on dark theme in Discord's settings". He reads the window's buttons and boxes and clicks and types like a person, checking the screen after each step.
+  - He always asks you out loud before anything that sends, posts, deletes or can't be undone, and does it only if you say yes.
+  - He never types passwords, card numbers or codes, and never buys or pays for anything.
+  - Say "stop", or move your mouse, to stop him straight away.
+  - If an app doesn't describe its buttons, he can look at one screenshot of that window with Google Gemini (Settings → General lets you turn that off).
+- **The desktop buddy helps:** if he's on screen, he floats over to each button and presses it (clicks still go to the app, not to him).
+
+## [1.3.0] - 2026-11-28
+
+### Added
+- **Per-app volume:** turn one app up or down, or mute it, without touching anything else. "Turn Discord down", "Mute Chrome", "Set Firefox to 30 percent", or "What's playing sound?" for a list. It's the same slider as Windows' volume mixer (on Linux, PulseAudio/PipeWire's). Apps only show up there while they're playing sound.
+
+### Fixed
+- Volume commands could fail with an error on some requests on Windows. Fixed.
+- New app icon: his hair is one piece now (no floating bits, no streak), with smoother edges.
+
+## [1.2.0] - 2026-11-28
+
+🤵 **The desktop buddy comes to Linux**, and you can now connect your own AI.
+
+### Added
+- **The desktop buddy on Linux:** follow, parkour, chill, all 8 items, all 7 games, tricks, dancing to Spotify, picking him up. Works across all your monitors, including ones with different scaling.
+  - Everything works on X11 desktops (Linux Mint Cinnamon, Xfce, MATE...).
+  - **GNOME on Wayland:** with Richard's small GNOME extension (he asks first). **KDE Plasma on Wayland:** with a KWin helper that's only loaded while Richard runs (he asks first). **Hyprland** and **Sway:** no setup needed.
+  - Settings → Buddy shows what works on your desktop.
+  - Hide and seek on Linux: he hides behind one of your windows; move it to find him.
+- **"Close / switch to ..." by voice on Wayland** (GNOME, KDE, Hyprland, Sway), including minimized windows. On X11 it no longer needs `wmctrl`.
+- **Your own AI server:** connect a model running on your own PC (Ollama, LM Studio, llama.cpp...) or any OpenAI-compatible service. Settings → API keys → **Your own AI server**: type the address, press **Find models**, pick one from the list, and save. Use it first, or only as a backup.
+
+### Fixed
+- Linux: screens with several monitors are detected correctly (each monitor's own size and panel).
+
+## [1.1.0] - 2026-11-28
+
+🐧 **Richard comes to Linux.**
+
+### Added
+- **Linux AppImage** for Ubuntu, Mint, Debian, Arch and more, on X11 and Wayland. Download one file, make it executable, double-click.
+- Richard adds himself to your Linux app menu, and **Start Richard when I log in** works on Linux too.
+- On Linux, keys are stored in your system keyring.
+- Linux versions of the PC skills: apps, folders, files, volume, media keys, clipboard, typing, screenshots, dark mode and Settings pages. Each one switches on when its helper package is installed (see the README).
+- The in-app updater works for the AppImage too.
+
+### Fixed
+- **Far fewer accidental wake-ups.** Everyday speech that sounds a bit like "Richard" (orchard, Rick, picture, record...) no longer wakes him, and neither does mentioning his name in the middle of a sentence. In testing, accidental wake-ups dropped from about 1 in 6 sentences to about 1 in 180, with no missed real wake-ups.
+- Asking him to pause Spotify no longer ends with him saying it failed. He sometimes pressed pause twice, and Spotify refused the second one. Now he never repeats the same action back to back (no more double skips either), and pausing something already paused just says so.
+- The "How do I get these keys?" button text no longer gets cut off in Settings.
+- Spotify setup is clearer in the guide: where to paste the Client ID, why you need Premium, and what common messages mean.
+
+### Not yet on Linux
+- The desktop buddy. It's planned for a future update.
+
+## [1.0.0] - 2026-11-28
+
+🎉 **The first public release of Richard.**
+
+### 🗣️ Voice assistant
+- Wake him by saying **"Richard"**. Detection happens entirely on your computer, at about 0.03% CPU.
+- **Pick your own wake word** in Settings → General. Most common words and names work, like Jarvis, Friday or Computer.
+- Follow-up listening (no need to repeat his name), and say **"stop"** to interrupt him.
+- Natural online voice, with an offline voice you can switch to in Settings.
+- Remembers your last few conversations, plus facts you ask him to remember.
+
+### 🧠 Skills
+- **Web answers** for news, sports and facts (Tavily, with Gemini and Wikipedia as backups), plus weather, news headlines, maths, unit and currency conversion.
+- **Your PC:** open, close and switch apps, open folders by name, find files, screenshots, "what's on my screen?", CPU/RAM/disk status, dark mode, Settings pages, recycle bin (asks first).
+- **Media:** volume, play/pause/skip, and full **Spotify** control (Premium): play anything, your playlists and liked songs, queue, like, Spotify's own volume.
+- **Organisation:** timers, reminders, alarms (with repeats), lists, notes.
+- **Writing:** dictation typing, and summarizing or translating your clipboard.
+- Add **"in the background"** to open things minimized, without leaving your game.
+
+### 🤵 Desktop buddy
+- A pixel-art butler with follow, **parkour** and **chill** (naps in a bed) modes.
+- Parkours across window edges, desktop icons, the taskbar, and lines and boxes inside your apps.
+- 8 items: rocket boots, roller skates, spring shoes, pogo stick, spike claws, grappling hook, umbrella, jetpack.
+- 7 games: parkour challenge, hide and seek, tag, catch, obstacle course, whack-a-Richard, treasure hunt.
+- Tricks (flip, spin, dance and more), dancing to Spotify on the beat, a talking animation, hover hearts, and pick-up-and-drag.
+
+### ⚙️ App
+- Windows installer (no admin needed), Start menu shortcuts and an optional desktop shortcut, plus "start when I log in".
+- **Settings window** (⚙): lock in API keys (tested, then stored in Windows Credential Manager), microphone, wake word, sensitivity, voice, units, buddy options.
+- **Automatic updates:** Richard checks GitHub and offers new versions. You can also use Settings → Updates → Check for updates.
+- Your settings and memory are kept in `%APPDATA%\Richard` and survive updates.

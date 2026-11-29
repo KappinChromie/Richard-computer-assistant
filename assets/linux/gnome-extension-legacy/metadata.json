@@ -1,0 +1,8 @@
+{
+  "uuid": "richard-buddy@kappinchromie.github.io",
+  "name": "Richard buddy helper",
+  "description": "Lets Richard's desktop buddy see where your windows and mouse are on Wayland, so he can follow you and do parkour across your windows. Local only: nothing is read from inside windows and nothing is sent anywhere.",
+  "shell-version": ["40", "41", "42", "43", "44"],
+  "url": "https://github.com/KappinChromie/Richard-computer-assistant",
+  "version": 1
+}

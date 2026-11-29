@@ -1,0 +1,13 @@
+vosk>=0.3.45
+sounddevice>=0.4.6
+requests>=2.31
+edge-tts>=6.1
+psutil>=5.9
+pillow>=10.1
+pystray>=0.19
+keyring>=25
+tomli-w>=1.0
+miniaudio>=1.59; sys_platform == "linux"
+python-xlib>=0.33; sys_platform == "linux"
+comtypes>=1.2; sys_platform == "win32"
+pycaw>=20240210; sys_platform == "win32"

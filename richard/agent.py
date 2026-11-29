@@ -1,0 +1,170 @@
+"""The brain: keeps short conversation memory and runs the tool-calling loop."""
+import difflib
+import json
+import logging
+import re
+import time
+from datetime import datetime
+
+from . import router, storage, tools
+from .llm import LLM, AllProvidersFailed
+
+log = logging.getLogger("richard.agent")
+
+SYSTEM = """You are {name}, a helpful voice assistant running on the user's Windows PC.
+Everything you say is read aloud by a text-to-speech voice, so:
+- Keep replies short: usually one or two sentences.
+- Plain spoken English only. No markdown, lists, emoji, code or URLs.
+- When an action is done, confirm it briefly ("Done, Spotify is open.").
+Use your tools whenever they help. For facts that may have changed (news, sports, prices,
+release dates, anything recent) use web_answer instead of guessing. Never pretend you did
+something a tool didn't do. If no tool can do what's asked, say so honestly and briefly.
+If a tool says it needs the user's confirmation, ask them and only call it again with
+confirmed=true after they clearly say yes.
+Never use remember to store passwords, PINs, card numbers or other secrets.
+Your desktop character is you: "follow me", "parkour", "chill out", "equip ...", tricks and games
+are about it. Its games never stop you from doing anything else the user asks.
+If the user says to do something "in the background" (or minimized, quietly, without showing it,
+"don't open it on my screen"), pass background=true to every tool you call that opens something.
+The current local date and time is {now}."""
+
+
+def _more_skills_schema(missing: dict[str, str]) -> dict:
+    return {"type": "function", "function": {
+        "name": "use_more_skills",
+        "description": "Only if none of your current tools can do what the user asked: load another group "
+                       "of skills. Groups: " + "; ".join(f"{g} = {d}" for g, d in missing.items()),
+        "parameters": {"type": "object", "properties": {"group": {"type": "string", "enum": list(missing)}},
+                       "required": ["group"]}}}
+
+
+def _norm(args: str) -> str:
+    """Tool arguments in a stable form, so {"a":1, "b":2} and {"b": 2, "a": 1} compare equal."""
+    try:
+        return json.dumps(json.loads(args or "{}"), sort_keys=True)
+    except ValueError:
+        return args or ""
+
+
+def _dedupe(text: str) -> str:
+    """Some models occasionally say the same sentence twice; drop near-repeats."""
+    sentences = re.split(r"(?<=[.!?])\s*(?=[A-Z])", text.strip())
+    kept: list[str] = []
+    for s in sentences:
+        norm = s.lower().strip(" .!?")
+        if any(difflib.SequenceMatcher(None, norm, k.lower().strip(" .!?")).ratio() > 0.8 for k in kept):
+            continue
+        kept.append(s.strip())
+    return " ".join(kept)
+
+
+class Agent:
+    def __init__(self, cfg, llm: LLM, name: str = "Richard"):
+        self.llm = llm
+        self.name = name
+        self.max_rounds = cfg.get("max_tool_rounds", 5)
+        self.idle_reset = cfg.get("history_minutes", 5) * 60
+        self.keep = cfg.get("remember_exchanges", 8)
+        # Short-term memory survives restarts: last few things you said and he said.
+        self.history: list[dict] = storage.load("conversation", [])
+        self.last = 0.0
+
+    def _compact(self):
+        """Drop tool chatter, keep the last N user/assistant text exchanges."""
+        plain = [{"role": m["role"], "content": m["content"]} for m in self.history
+                 if m["role"] in ("user", "assistant") and m.get("content") and not m.get("tool_calls")]
+        users = [i for i, m in enumerate(plain) if m["role"] == "user"]
+        self.history = plain[users[-self.keep]:] if len(users) > self.keep else plain
+
+    def _save(self):
+        backup = self.history
+        self._compact()
+        storage.save("conversation", self.history)
+        self.history = backup
+
+    def _system(self) -> str:
+        now = datetime.now()
+        text = SYSTEM.format(name=self.name, now=f"{now:%A %d %B %Y, %I:%M %p} (ISO {now:%Y-%m-%dT%H:%M})")
+        extra = tools.context_text()
+        return f"{text}\n\n{extra}" if extra else text
+
+    def ask(self, text: str) -> str:
+        if time.monotonic() - self.last > self.idle_reset:
+            self._compact()                 # new conversation, but remember recent exchanges
+        self.last = time.monotonic()
+        prev_user = next((m["content"] for m in reversed(self.history) if m["role"] == "user"), "")
+        self.history.append({"role": "user", "content": text})
+        self._trim()
+
+        # Only send the skills this request needs (fewer tokens = faster replies).
+        known = tools.all_groups()
+        recent = [tc.get("function", {}).get("name", "") for m in self.history[-14:]
+                  for tc in (m.get("tool_calls") or [])]
+        groups = router.pick(f"{text} {prev_user}", recent, known, tools.group_of)
+        log.debug("skill groups: %s", sorted(groups))
+
+        prev_call = None                    # (tool, args, result) of the previous tool call in this request
+        for _ in range(self.max_rounds + 1):
+            missing = router.describe_missing(groups, known)
+            schemas = tools.schemas(groups) + ([_more_skills_schema(missing)] if missing else [])
+            try:
+                msg = self.llm.chat([{"role": "system", "content": self._system()}] + self.history, schemas)
+            except AllProvidersFailed as e:
+                log.error("LLM failed: %s", e)
+                return "Sorry, I can't reach any of my AI providers right now."
+
+            calls = msg.get("tool_calls") or []
+            clean = {"role": "assistant", "content": msg.get("content") or ""}
+            if calls:
+                clean["tool_calls"] = calls
+            if not calls:
+                clean["content"] = _dedupe(clean["content"]) or "Done."
+                self.history.append(clean)
+                self._save()
+                return clean["content"]
+            self.history.append(clean)
+
+            for call in calls:
+                fn = call.get("function", {})
+                name, args = fn.get("name", ""), fn.get("arguments") or "{}"
+                if name == "use_more_skills":                    # the router missed a group: load it
+                    try:
+                        g = json.loads(args).get("group", "")
+                    except ValueError:
+                        g = ""
+                    if g in known:
+                        groups.add(g)
+                        result = f"Loaded the {g} skills ({', '.join(tools.names({g}))}). Use them now."
+                    else:
+                        result = f"No skill group called {g}."
+                    log.info("loaded extra skill group: %s", g)
+                elif prev_call and prev_call[:2] == (name, _norm(args)):   # the AI repeated itself: don't pause/skip/type twice
+                    result = (f"Already done just now (result: {prev_call[2]}). Don't call it again; just answer.")
+                else:
+                    result = tools.call(name, args)
+                    prev_call = (name, _norm(args), result[:200])
+                log.info("tool %s(%s) -> %s", name, args, result[:200])
+                self.history.append({"role": "tool", "tool_call_id": call.get("id", ""),
+                                     "name": name, "content": result})
+        # Out of tool rounds: make it answer with what it has.
+        try:
+            self.history.append({"role": "user", "content": "(Answer now in one or two sentences using what you found. No more tools.)"})
+            msg = self.llm.chat([{"role": "system", "content": self._system()}] + self.history, [])
+            self.history.pop()
+            reply = _dedupe(msg.get("content") or "") or "Sorry, I couldn't work that out."
+        except AllProvidersFailed:
+            self.history.pop()
+            reply = "Sorry, I got a bit tangled up doing that."
+        self.history.append({"role": "assistant", "content": reply})
+        self._save()
+        return reply
+
+    def _trim(self, keep=24):
+        """Keep it small: older turns lose their tool details, the latest 2 stay complete."""
+        if len(self.history) <= keep:
+            return
+        users = [i for i, m in enumerate(self.history) if m["role"] == "user"]
+        split = users[-2] if len(users) >= 2 else 0
+        recent, self.history = self.history[split:], self.history[:split]
+        self._compact()
+        self.history += recent

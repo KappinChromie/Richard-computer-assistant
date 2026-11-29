@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libportaudio2 tk8.6
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Get the speech model
+        shell: bash
+        run: |
+          mkdir -p models
+          curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+          python -c "import zipfile; zipfile.ZipFile('model.zip').extractall('models')"
+      - name: Self-test
+        env:
+          RICHARD_HOME: ${{ runner.temp }}/richard-home
+        run: python run.py --selftest

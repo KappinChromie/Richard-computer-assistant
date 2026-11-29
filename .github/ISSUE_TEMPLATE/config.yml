@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔑 Help getting API keys
+    url: https://github.com/KappinChromie/Richard-computer-assistant/blob/main/docs/API_KEYS.md
+    about: Step-by-step guide for every key (read this first!)

@@ -1,0 +1,104 @@
+# ---------------------------------------------------------------
+#  Richard's DEFAULT settings. Change things in the Settings window (the gear icon);
+#  your changes are saved separately, so updates never overwrite them. API keys go in Settings too.
+# ---------------------------------------------------------------
+
+[wake]
+word = "richard"            # must be a normal English word (Vosk vocabulary)
+min_confidence = 0.75       # 0-1. Raise if he triggers by accident, lower if he ignores you
+model_path = "models/vosk-model-small-en-us-0.15"
+chime = true                # short beep when he hears his name
+
+[audio]
+input_device = ""           # "" = Windows default mic. Run `run.bat --devices` to list
+silence_seconds = 1.0       # stop recording after this much silence
+max_record_seconds = 15
+no_speech_timeout = 5       # give up if you say nothing for this long after the chime
+energy_gate = true          # skip wake-word processing while the room is quiet (saves CPU)
+gate_ratio = 2.5            # how much louder than background noise counts as "sound"
+min_level = 250             # absolute floor for that threshold
+
+[conversation]
+followup_seconds = 2.5      # keep listening this long after he answers (no "Richard" needed). 0 = off
+stop_to_interrupt = true    # say "stop" while he's talking to cut him off
+
+[info]
+temperature_unit = "fahrenheit"   # or "celsius"
+home_city = ""              # used for weather if you don't name a city (or just tell Richard to remember it)
+news_region = "US"          # Google News edition, e.g. US, GB, CA, AU
+
+[app_control]
+use_vision = true           # if an app doesn't list its buttons, send one screenshot of it to Google Gemini
+max_steps = 30              # most actions in one request (it always asks before sending/deleting anything)
+
+[pet]
+scale = 1.0                 # size of the desktop pet (1.5 = bigger)
+see_inside_apps = true      # parkour on lines/boxes inside app windows (reads the screen locally, never saved/sent)
+chill_sleep_after = 60      # chill mode: seconds of hanging out before he goes to bed
+dance_to_music = true       # dance (on the beat) when Spotify is playing
+
+[stt]
+# Speech-to-text engines, tried in order. Engines without keys are skipped.
+#   "groq"       = Whisper on Groq (free tier, very fast)
+#   "cloudflare" = Whisper on Cloudflare Workers AI (free daily allowance)
+#   "gemini"     = free Google API (accurate but speed varies a lot)
+#   "local"      = offline Vosk (always works, less accurate)
+order = ["groq", "cloudflare", "gemini", "local"]
+groq_model = "whisper-large-v3-turbo"
+groq_timeout = 4
+cloudflare_model = "@cf/openai/whisper-large-v3-turbo"
+cloudflare_timeout = 4
+gemini_model = "gemini-3.5-flash"   # most consistent speed in testing
+gemini_timeout = 4                  # free tier is sometimes slow; after this, use the offline result
+
+[tts]
+engine = "edge"             # "edge" = free Microsoft neural voice (online), "sapi" = offline Windows voice
+voice = "en-GB-RyanNeural"  # any Edge voice name; `run.bat --voices` lists English ones
+
+[llm]
+max_tool_rounds = 5
+history_minutes = 5         # after this long without talking, start a fresh conversation...
+remember_exchanges = 8      # ...but always remember this many recent back-and-forths (kept across restarts)
+temperature = 0.3
+timeout = 15                # seconds to wait for a provider before trying the next one
+
+# Providers are tried top to bottom. If one is rate-limited or down, the next one is used.
+# Providers whose key is missing from .env are skipped automatically.
+# Model names change over time - `run.bat --check` lists what each provider currently offers.
+
+[[llm.providers]]
+name = "groq"
+base_url = "https://api.groq.com/openai/v1"
+model = "openai/gpt-oss-20b"        # fastest; free tier = 8000 tokens/min, enough now that only needed skills are sent
+key_env = "GROQ_API_KEY"
+
+[[llm.providers]]
+name = "nvidia"
+base_url = "https://integrate.api.nvidia.com/v1"
+model = "nvidia/nemotron-3.5-lightning-30b-a3b"   # no per-minute token cap: takes over if Groq is rate-limited
+key_env = "NVIDIA_API_KEY"
+
+[[llm.providers]]
+name = "google"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+model = "gemini-3.5-flash"
+key_env = "GOOGLE_API_KEY"
+
+[[llm.providers]]
+name = "xkiro"
+base_url = "https://api.xkiro.com/v1"
+model = "mistralai/mistral-small-2603"   # free, supports tools. Others: mistralai/mistral-medium-3.5
+key_env = "XKIRO_API_KEY"
+
+[[llm.providers]]
+name = "openrouter"
+base_url = "https://openrouter.ai/api/v1"
+model = "nvidia/nemotron-3.5-lightning:free"
+key_env = "OPENROUTER_API_KEY"
+
+# Last resort: shares Cloudflare's free daily allowance with speech-to-text.
+[[llm.providers]]
+name = "cloudflare"
+base_url = "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1"
+model = "@cf/openai/gpt-oss-20b"    # ~0.6s, steadier than llama-3.3 here
+key_env = "CLOUDFLARE_API_TOKEN"
