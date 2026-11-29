@@ -115,14 +115,12 @@ class Pet:
         self.px = max(2, round(3 * scale))          # screen pixels per art pixel (per monitor, see _fit_monitor)
         self.win = overlay.make(root)
         self.cw, self.ch = SW * self.px, SH * self.px
-        self.canvas = tk.Canvas(self.win, width=self.cw, height=self.ch, bg=KEY_HEX, highlightthickness=0,
-                                cursor="hand2")
-        self.canvas.pack()
+        self.canvas = overlay.canvas(self.win, self.cw, self.ch, cursor="hand2")
         self.item = self.canvas.create_image(0, 0, anchor="nw")
         # only his visible pixels receive these (the see-through part is click-through)
-        self.canvas.bind("<ButtonPress-1>", self._on_press)
-        self.canvas.bind("<B1-Motion>", self._on_drag)
-        self.canvas.bind("<ButtonRelease-1>", self._on_release)
+        self.win.bind("<ButtonPress-1>", self._on_press)
+        self.win.bind("<B1-Motion>", self._on_drag)
+        self.win.bind("<ButtonRelease-1>", self._on_release)
         self.cache: dict = {}
         self.shown_key = None
         self.visible = False

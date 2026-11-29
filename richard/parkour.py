@@ -738,8 +738,7 @@ class Runner:
         if self.rope is None:
             from . import overlay
             win = overlay.make(pet.root, click_through=True)
-            cv = tk.Canvas(win, bg=overlay.KEY_HEX, highlightthickness=0)
-            cv.pack(fill="both", expand=True)
+            cv = overlay.canvas(win, 1, 1)
             line = cv.create_line(0, 0, 1, 1, fill="#8a5a34", width=max(2, pet.px - 1))
             hook = cv.create_rectangle(0, 0, 1, 1, fill="#9aa0aa", outline="#141418")
             self.rope = (win, cv, line, hook)

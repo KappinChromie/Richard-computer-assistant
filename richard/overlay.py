@@ -4,11 +4,15 @@ mouse/screen facts the buddy needs - the same calls on Windows and Linux.
   Windows  a colour key (#ff00fe) is made see-through by Windows itself; extended window
            styles make windows click-through / never steal focus.
   Linux    X11 has no colour key, so each window is cut to the shape of its visible pixels
-           with the X SHAPE extension. That works with or without a compositor, on X11 and
-           through XWayland on Wayland. Click-through = an empty input shape.
+           with the X SHAPE extension (works with or without a compositor). Click-through =
+           an empty input shape.
+           On Wayland, some compositors (Hyprland, Sway...) ignore window shapes, which showed
+           a black/pink box. So there, windows use a 32-bit visual with real per-pixel
+           transparency: Tk paints nothing, and we put the pixels (alpha included) in ourselves.
 """
 from __future__ import annotations
 
+import os
 import re
 import tkinter as tk
 
@@ -18,6 +22,25 @@ KEY_HEX, KEY_RGB = "#ff00fe", (255, 0, 254)
 
 _windows: dict[str, dict] = {}            # our overlay windows (Linux: shapes, for hit tests)
 _RUN = re.compile(rb"\xff+")
+_ARGB: bool | None = None
+
+
+def _argb(root) -> bool:
+    """Use per-pixel transparency? (Linux on Wayland, when a 32-bit visual exists.)"""
+    global _ARGB
+    if _ARGB is None:
+        force = os.environ.get("RICHARD_ARGB")
+        if IS_WINDOWS:
+            _ARGB = False
+        elif force in ("0", "1"):
+            _ARGB = force == "1"
+        else:
+            try:
+                from . import desktop_linux
+                _ARGB = desktop_linux.session() != "x11" and ("truecolor", 32) in root.winfo_visualsavailable()
+            except Exception:  # noqa: BLE001
+                _ARGB = False
+    return _ARGB
 
 if IS_WINDOWS:
     import ctypes
@@ -29,14 +52,22 @@ if IS_WINDOWS:
 def make(root, *, click_through: bool = False) -> tk.Toplevel:
     """A borderless, always-on-top window whose KEY_HEX pixels are see-through.
     It starts hidden: draw into it, set its shape (Linux), then show(win)."""
-    win = tk.Toplevel(root)
+    argb = _argb(root)
+    if argb:
+        # 32-bit window, no background: nothing but the pixels we put in (see _put)
+        win = tk.Toplevel(root, visual="truecolor 32", colormap="new", background="")
+    else:
+        win = tk.Toplevel(root)
+        win.configure(bg=KEY_HEX)
     win.withdraw()
     win.overrideredirect(True)
-    win.configure(bg=KEY_HEX)
     win.attributes("-topmost", True)
-    info = {"win": win, "click_through": click_through, "rects": [], "styled": False, "key": None}
+    info = {"win": win, "click_through": click_through, "rects": [], "styled": False, "key": None, "argb": argb}
     _windows[str(win)] = info
     win.bind("<Destroy>", lambda e, w=win: _windows.pop(str(w), None) if e.widget is w else None, add="+")
+    if argb:
+        win.bind("<Expose>", lambda e, w=win: _put(w) if e.widget is w else None, add="+")
+        win.bind("<Map>", lambda e, w=win: _put(w) if e.widget is w else None, add="+")
     if IS_WINDOWS:
         win.attributes("-transparentcolor", KEY_HEX)
     else:
@@ -50,6 +81,20 @@ def make(root, *, click_through: bool = False) -> tk.Toplevel:
         win.geometry("")                  # back to sizing itself to its contents (stays off-screen)
         win.geometry("+-32000+-32000")
     return win
+
+
+def canvas(win: tk.Toplevel, width: int, height: int, **kw) -> tk.Canvas:
+    """The window's drawing canvas. In per-pixel-transparency mode it isn't shown (Tk would
+    paint it solid); it only holds the drawing, which shape_image/shape_canvas put on screen."""
+    c = tk.Canvas(win, width=width, height=height, bg=KEY_HEX, highlightthickness=0, bd=0, **kw)
+    info = _windows.get(str(win))
+    if info and info["argb"]:
+        if "cursor" in kw:
+            win.configure(cursor=kw["cursor"])
+        win.geometry(f"{int(width)}x{int(height)}")
+    else:
+        c.pack(fill="both", expand=True)
+    return c
 
 
 def show(win: tk.Toplevel):
@@ -169,6 +214,8 @@ def shape_image(win: tk.Toplevel, img, key=None, ox: int = 0, oy: int = 0):
     info["key"] = (key, ox, oy) if key is not None else None
     info["rects"] = rects
     _x_shape(win, rects, info["click_through"])
+    if info["argb"]:
+        _paint(win, img, key, ox, oy)
 
 
 def shape_canvas(win: tk.Toplevel, canvas: tk.Canvas):
@@ -198,6 +245,121 @@ def shape_canvas(win: tk.Toplevel, canvas: tk.Canvas):
     info["key"] = None
     info["rects"] = rects
     _x_shape(win, rects, info["click_through"])
+    if info["argb"]:
+        _paint(win, _render_canvas(win, canvas))
+
+
+# ======================================================================= per-pixel transparency (Linux, Wayland)
+def _render_canvas(win, canvas):
+    """Draw the canvas's lines/rectangles/ovals into a transparent image (Tk can't show it)."""
+    from PIL import Image, ImageDraw
+    w, h = int(float(canvas.cget("width"))), int(float(canvas.cget("height")))
+    img = Image.new("RGBA", (max(1, w), max(1, h)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    def rgba(color):
+        if not color:
+            return None
+        r, g, b = win.winfo_rgb(color)
+        return r >> 8, g >> 8, b >> 8, 255
+    for item in canvas.find_all():
+        if canvas.itemcget(item, "state") == "hidden":
+            continue
+        kind, xy = canvas.type(item), [float(v) for v in canvas.coords(item)]
+        width = max(1, int(float(canvas.itemcget(item, "width") or 1)))
+        if kind == "line" and len(xy) >= 4:
+            d.line(xy, fill=rgba(canvas.itemcget(item, "fill")), width=width)
+        elif kind in ("rectangle", "oval") and len(xy) == 4:
+            box = [min(xy[0], xy[2]), min(xy[1], xy[3]), max(xy[0], xy[2]), max(xy[1], xy[3])]
+            fn = d.rectangle if kind == "rectangle" else d.ellipse
+            fn(box, fill=rgba(canvas.itemcget(item, "fill")), outline=rgba(canvas.itemcget(item, "outline")),
+               width=width)
+    return img
+
+
+_x11 = None
+
+
+def _xlib():
+    """libX11 through ctypes (the same library and connection type Tk uses)."""
+    global _x11
+    if _x11 is None:
+        import ctypes
+        import ctypes.util
+        lib = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+        lib.XOpenDisplay.restype = ctypes.c_void_p
+        lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        lib.XCreateGC.restype = ctypes.c_void_p
+        lib.XCreateGC.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p]
+        lib.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        lib.XCreateImage.restype = ctypes.c_void_p
+        lib.XCreateImage.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_int, ctypes.c_int]
+        lib.XPutImage.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
+        lib.XFree.argtypes = [ctypes.c_void_p]
+        lib.XFlush.argtypes = [ctypes.c_void_p]
+        _x11 = (lib, lib.XOpenDisplay(None), ctypes)
+    return _x11
+
+
+def _paint(win, img, key=None, ox=0, oy=0):
+    """Show img (RGBA, or RGB with KEY_RGB as see-through) in the window, with real transparency."""
+    from PIL import Image
+    info = _windows.get(str(win))
+    if info is None:
+        return
+    cache = info.setdefault("px", {})
+    data = cache.get(key) if key is not None else None
+    if data is None:
+        if img.mode == "RGBA":
+            rgba = img
+        else:                                                       # key colour -> fully transparent
+            from PIL import ImageChops
+            rgb = img.convert("RGB")
+            alpha = ImageChops.difference(rgb, Image.new("RGB", rgb.size, KEY_RGB)).convert("L")
+            rgba = rgb.convert("RGBA")
+            rgba.putalpha(alpha.point(lambda v: 255 if v else 0))
+        r, g, b, a = rgba.split()
+        # premultiplied BGRA (pixels are fully opaque or fully clear, so just clear the colour too)
+        zero = Image.new("L", rgba.size, 0)
+        r, g, b = (Image.composite(c, zero, a) for c in (r, g, b))
+        data = (Image.merge("RGBA", (b, g, r, a)).tobytes(), rgba.size)
+        if key is not None:
+            if len(cache) > 400:
+                cache.clear()
+            cache[key] = data
+    w, h = data[1]
+    size = (w + ox, h + oy)
+    if info.get("size") != size:
+        info["size"] = size
+        win.geometry(f"{size[0]}x{size[1]}")
+    info["last"] = (data[0], w, h, ox, oy)
+    _put(win)
+
+
+def _put(win):
+    info = _windows.get(str(win))
+    if not info or not info.get("last"):
+        return
+    try:
+        lib, dpy, ctypes = _xlib()
+        wid = win.winfo_id()
+        if info.get("gc_for") != wid:
+            attrs = (ctypes.c_byte * 256)()
+            lib.XGetWindowAttributes(dpy, wid, attrs)
+            info["visual"] = ctypes.c_void_p.from_buffer(attrs, 24).value     # XWindowAttributes.visual
+            info["gc"] = lib.XCreateGC(dpy, wid, 0, None)
+            info["gc_for"] = wid
+        buf, w, h, ox, oy = info["last"]
+        cbuf = ctypes.create_string_buffer(buf, len(buf))
+        ximg = lib.XCreateImage(dpy, info["visual"], 32, 2, 0, cbuf, w, h, 32, 0)    # 2 = ZPixmap
+        lib.XPutImage(dpy, wid, info["gc"], ximg, 0, 0, ox, oy, w, h)
+        ctypes.c_void_p.from_address(ximg + 16).value = None       # the pixels are ours: free only the header
+        lib.XFree(ximg)
+        lib.XFlush(dpy)
+    except Exception:  # noqa: BLE001 - never let a cosmetic detail break the buddy
+        pass
 
 
 def hit(win: tk.Toplevel, x: int, y: int) -> bool:

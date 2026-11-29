@@ -2,6 +2,12 @@
 
 All notable changes to Richard. The newest version is at the top.
 
+## [1.5.1] - 2026-11-28
+
+### Fixed
+- **Linux (Hyprland, Sway and other Wayland desktops): the desktop buddy showed inside a black box**, with leftover bits of earlier frames. Those desktops ignore the way Richard cut his window to shape, so on Wayland the buddy (and the flags, falling goodies, grappling rope and obstacle courses) now use real per-pixel transparency instead.
+- The API key guide now says Google Gemini keys start with `AQ.`.
+
 ## [1.5.0] - 2026-11-28
 
 Same features as 1.4.1 (including the fix for Richard closing on Arch Linux), under a new license.

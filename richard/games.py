@@ -98,12 +98,11 @@ class Flag:
         flat = _flag_image(self.COLORS[number], number, px)
         self.img = ImageTk.PhotoImage(flat)
         self.w, self.h = 16 * px, 30 * px
-        c = tk.Canvas(self.win, width=self.w, height=self.h, bg=KEY_HEX, highlightthickness=0, cursor="fleur")
-        c.pack()
+        c = overlay.canvas(self.win, self.w, self.h, cursor="fleur")
         c.create_image(0, 0, anchor="nw", image=self.img)
-        c.bind("<ButtonPress-1>", self._press)
-        c.bind("<B1-Motion>", self._drag)
-        c.bind("<ButtonRelease-1>", self._release)
+        self.win.bind("<ButtonPress-1>", self._press)
+        self.win.bind("<B1-Motion>", self._drag)
+        self.win.bind("<ButtonRelease-1>", self._release)
         overlay.shape_image(self.win, flat)
         self.x, self.y = float(x), float(y)                    # pole bottom
         self.draggable = True
@@ -444,8 +443,7 @@ def _sprite_window(root, img: Image.Image, px: int):
     flat = flat.resize((img.width * px, img.height * px), Image.NEAREST)
     win = overlay.make(root, click_through=True)
     photo = ImageTk.PhotoImage(flat)
-    c = tk.Canvas(win, width=flat.width, height=flat.height, bg=KEY_HEX, highlightthickness=0)
-    c.pack()
+    c = overlay.canvas(win, flat.width, flat.height)
     c.create_image(0, 0, anchor="nw", image=photo)
     c.photo = photo
     overlay.shape_image(win, flat)
@@ -622,8 +620,7 @@ class ObstacleCourse(_Game):
         # lines layer: see-through and click-through, stays visible during the run
         self.layer = overlay.make(self.root, click_through=True)
         self.layer.geometry(f"{W}x{H}+{mon.l}+{mon.t}")
-        self.lc = tk.Canvas(self.layer, width=W, height=H, bg=KEY_HEX, highlightthickness=0)
-        self.lc.pack()
+        self.lc = overlay.canvas(self.layer, W, H)
         overlay.show(self.layer)
         # drawing surface: a faint tint that catches the mouse while you draw
         self.pad = tk.Toplevel(self.root)

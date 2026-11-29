@@ -68,7 +68,7 @@ Optional backup, and it powers *"Richard, what's on my screen?"*.
 1. Go to **https://aistudio.google.com/apikey**
 2. Sign in with your Google account and accept the terms if asked.
 3. Click **Create API key**. If it asks for a project, pick the one it suggests.
-4. Copy the key starting with **`AIza`**.
+4. Copy the key starting with **`AQ.`**.
 5. Paste it into Richard under **Google Gemini** → **Lock in**.
 
 ---
