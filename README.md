@@ -52,7 +52,9 @@ Works on Ubuntu, Linux Mint, Debian, Arch and most other modern distros, on both
    (Or in a terminal: `chmod +x Richard-*.AppImage`)
 3. Double-click it. Richard adds himself to your app menu and opens **Settings**, where you add your free API keys (see below).
 
-If it won't open, install FUSE, which AppImages need: `sudo apt install libfuse2` (Ubuntu 24.04+: `libfuse2t64`).
+If it won't open:
+- **FUSE**, which AppImages use: `sudo apt install fuse3` (Arch: `sudo pacman -S fuse3`). Or skip it by starting Richard with `./Richard-*.AppImage --appimage-extract-and-run`.
+- **On Wayland desktops** (GNOME, KDE, Hyprland, Sway...), Richard's windows and the buddy run through **XWayland**, which most desktops already include. If it's missing: Ubuntu/Debian `sudo apt install xwayland`, Arch `sudo pacman -S xorg-xwayland`. Hyprland and Sway also need it switched on in their config (it is by default).
 
 **Optional extras.** Richard works without these, but each one switches on more skills:
 

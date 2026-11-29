@@ -36,13 +36,15 @@ GNOME_UUID = "richard-buddy@kappinchromie.github.io"
 # ======================================================================= which desktop?
 def session() -> str:
     """x11 | gnome | kde | hyprland | sway | wayland (some other Wayland desktop)."""
-    wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
-    if not wayland:
-        return "x11"
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         return "hyprland"
     if os.environ.get("SWAYSOCK"):
         return "sway"
+    wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+    if not wayland:
+        from .overlay import _xwayland               # launched without the usual variables? ask the X server
+        if not _xwayland():
+            return "x11"
     desk = (os.environ.get("XDG_CURRENT_DESKTOP", "") + ":" + os.environ.get("DESKTOP_SESSION", "")).lower()
     if "gnome" in desk or "ubuntu" in desk or "pop" in desk:
         return "gnome"

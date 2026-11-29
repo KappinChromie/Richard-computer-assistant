@@ -37,10 +37,27 @@ def _argb(root) -> bool:
         else:
             try:
                 from . import desktop_linux
-                _ARGB = desktop_linux.session() != "x11" and ("truecolor", 32) in root.winfo_visualsavailable()
+                wayland = desktop_linux.session() != "x11" or _xwayland()
+                _ARGB = wayland and ("truecolor", 32) in root.winfo_visualsavailable()
             except Exception:  # noqa: BLE001
                 _ARGB = False
+        import logging
+        logging.getLogger("richard.overlay").info(
+            "buddy drawing: %s", "per-pixel transparency" if _ARGB else "colour key" if IS_WINDOWS else "window shape")
     return _ARGB
+
+
+def _xwayland() -> bool:
+    """Is our X server XWayland? (It says so itself - doesn't depend on environment variables,
+    which apps started by some shells/launchers don't get.)"""
+    try:
+        lib, dpy, ctypes = _xlib()
+        lib.XQueryExtension.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int),
+                                        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+        a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+        return bool(lib.XQueryExtension(dpy, b"XWAYLAND", ctypes.byref(a), ctypes.byref(b), ctypes.byref(c)))
+    except Exception:  # noqa: BLE001
+        return False
 
 if IS_WINDOWS:
     import ctypes
@@ -122,38 +139,47 @@ def keep_on_top(win: tk.Toplevel):
 
 
 # ======================================================================= shapes (Linux)
-def _xwins(win):
+def _xwins(win) -> list[int]:
     """Tk's own window and every X window above it up to the real top-level (Tk wraps
     toplevels in a frame window; the shape has to be on the one X actually shows)."""
-    from . import desktop_linux
-    x = desktop_linux.desk().x
     info = _windows.get(str(win))
     if info and info.get("xwins"):
-        return x, info["xwins"]
-    out = []
-    with x.lock:
-        w = x.window(win.winfo_id())
-        root_id = x.root.id
-        for _ in range(4):
-            out.append(w)
-            parent = w.query_tree().parent
-            if not parent or parent.id == root_id:
-                break
-            w = parent
+        return info["xwins"]
+    lib, dpy, ctypes = _xlib()
+    out, w = [], win.winfo_id()
+    for _ in range(4):
+        out.append(w)
+        root, parent = ctypes.c_ulong(), ctypes.c_ulong()
+        kids, n = ctypes.c_void_p(), ctypes.c_uint()
+        if not lib.XQueryTree(dpy, w, ctypes.byref(root), ctypes.byref(parent), ctypes.byref(kids), ctypes.byref(n)):
+            break
+        if kids.value:
+            lib.XFree(kids)
+        if not parent.value or parent.value == root.value:
+            break
+        w = parent.value
     if info is not None:
         info["xwins"] = out
-    return x, out
+    return out
 
 
 def _x_shape(win, rects, click_through):
-    from Xlib.ext import shape
+    """Set the window's shape: what's visible (only without per-pixel transparency - there,
+    XWayland would paint everything outside the shape black) and what takes the mouse."""
+    info = _windows.get(str(win))
     try:
-        x, ws = _xwins(win)
-        with x.lock:
-            for w in ws:
-                w.shape_rectangles(shape.SO.Set, shape.SK.Bounding, 0, 0, 0, rects)
-                w.shape_rectangles(shape.SO.Set, shape.SK.Input, 0, 0, 0, [] if click_through else rects)
-            x.d.flush()
+        lib, dpy, ctypes = _xlib()
+        ext = _xext()
+        arr = (_XRect * max(1, len(rects)))(*[_XRect(int(x), int(y), max(0, int(w)), max(0, int(h)))
+                                               for x, y, w, h in rects])
+        for w in _xwins(win):
+            if not (info and info["argb"]):
+                ext.XShapeCombineRectangles(dpy, w, 0, 0, 0, arr, len(rects), 0, 0)      # 0 = Bounding, Set
+            if click_through:
+                ext.XShapeCombineRectangles(dpy, w, 2, 0, 0, arr, 0, 0, 0)               # 2 = Input: nothing
+            else:
+                ext.XShapeCombineRectangles(dpy, w, 2, 0, 0, arr, len(rects), 0, 0)      # Input: his pixels
+        lib.XFlush(dpy)
     except Exception:  # noqa: BLE001 - never let a cosmetic detail break the buddy
         pass
 
@@ -299,8 +325,36 @@ def _xlib():
                                   ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
         lib.XFree.argtypes = [ctypes.c_void_p]
         lib.XFlush.argtypes = [ctypes.c_void_p]
+        lib.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+                                   ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p),
+                                   ctypes.POINTER(ctypes.c_uint)]
         _x11 = (lib, lib.XOpenDisplay(None), ctypes)
     return _x11
+
+
+try:
+    import ctypes as _ct
+
+    class _XRect(_ct.Structure):
+        _fields_ = [("x", _ct.c_short), ("y", _ct.c_short), ("width", _ct.c_ushort), ("height", _ct.c_ushort)]
+except Exception:  # noqa: BLE001
+    _XRect = None
+
+_xext_lib = None
+
+
+def _xext():
+    """libXext (the SHAPE extension), on the same kind of connection Tk uses."""
+    global _xext_lib
+    if _xext_lib is None:
+        import ctypes
+        import ctypes.util
+        lib = ctypes.CDLL(ctypes.util.find_library("Xext") or "libXext.so.6")
+        lib.XShapeCombineRectangles.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+                                                ctypes.c_int, ctypes.POINTER(_XRect), ctypes.c_int, ctypes.c_int,
+                                                ctypes.c_int]
+        _xext_lib = lib
+    return _xext_lib
 
 
 def _paint(win, img, key=None, ox=0, oy=0):

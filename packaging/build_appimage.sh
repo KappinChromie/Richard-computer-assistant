@@ -14,7 +14,7 @@ cp -r "$ROOT/dist/Richard" "$APPDIR/usr/lib/richard"
 # (Pillow's own renamed copies, like libxcb-<hash>.so, are left alone. libstdc++ stays bundled so
 # older distros still work.)
 for lib in libasound.so.2 libpulse.so.0 'libpulsecommon-*.so' libpulse-simple.so.0 \
-           libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libXau.so.6 libXdmcp.so.6 libXext.so.6 libXrender.so.1 \
+           libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libXau.so.6 libXdmcp.so.6 \
            libfontconfig.so.1 libfreetype.so.6 libexpat.so.1 libz.so.1 libdbus-1.so.3 libsystemd.so.0; do
   rm -f "$APPDIR/usr/lib/richard/_internal/"$lib
 done

@@ -2,6 +2,12 @@
 
 All notable changes to Richard. The newest version is at the top.
 
+## [1.5.3] - 2026-11-28
+
+### Fixed
+- **Linux (Wayland, e.g. Hyprland): the buddy still showed in a black box.** With the new transparent drawing, Richard was also still cutting the window to the buddy's outline, and XWayland paints everything outside that cut black. Transparent windows now only limit where they take mouse clicks. Richard also asks the display server itself whether it's XWayland (in case Wayland's environment variables are missing), and the log says which drawing method the buddy uses.
+- README: clearer Linux requirements (FUSE, and XWayland on Wayland desktops).
+
 ## [1.5.2] - 2026-11-28
 
 ### Added
