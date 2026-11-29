@@ -225,5 +225,5 @@ Richard is **free for personal and other non-commercial use**: download it from 
 
 **Want to use Richard commercially** (in or for a business, or in something that makes money)? That needs a paid commercial license. Email **kappinchromie@gmail.com**.
 
-Versions up to 1.4.1 were released under the MIT License, and those copies keep it. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the open-source libraries Richard uses, which keep their own licenses.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the open-source libraries Richard uses, which keep their own licenses.
 Richard isn't affiliated with Microsoft, Google, Spotify, Groq, NVIDIA, Cloudflare, Tavily, OpenRouter or xKiro.
