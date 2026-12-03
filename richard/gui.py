@@ -146,14 +146,29 @@ class GUI(threading.Thread):
             self.dot.pack(side="left", padx=(8, 4))
             self.lbl_status = tk.Label(head, text=self.status, font=("Segoe UI", 10), fg=sub, bg="#1e2430")
             self.lbl_status.pack(side="left")
-            self.lbl_you = tk.Label(root, text="", font=("Segoe UI", 9), fg=sub, bg="#1e2430",
-                                    anchor="w", justify="left", wraplength=330)
-            self.lbl_you.pack(fill="x", padx=14)
-            self.lbl_him = tk.Label(root, text="", font=("Segoe UI", 9), fg=fg, bg="#1e2430",
-                                    anchor="w", justify="left", wraplength=330)
-            self.lbl_him.pack(fill="x", padx=14, pady=(2, 0))
+            # buttons first, so a long reply can never push them out of the window
             btns = tk.Frame(root, bg="#1e2430")
             btns.pack(side="bottom", fill="x", padx=12, pady=10)
+            # what you said and his reply: fills the space in between and scrolls when it's long
+            convo = tk.Frame(root, bg="#1e2430")
+            convo.pack(fill="both", expand=True, padx=(14, 4))
+            bar = ttk.Scrollbar(convo, orient="vertical")
+            self.txt = tk.Text(convo, font=("Segoe UI", 9), fg=fg, bg="#1e2430", relief="flat", bd=0,
+                               highlightthickness=0, wrap="word", height=1, cursor="arrow", padx=0, pady=0,
+                               takefocus=0, state="disabled")
+            self.txt.tag_configure("you", foreground=sub)
+            self.txt.tag_configure("him", foreground=fg, spacing1=2)
+
+            def on_scroll(first, last):
+                bar.set(first, last)
+                if float(first) <= 0.0 and float(last) >= 1.0:
+                    bar.pack_forget()                       # everything fits: no scrollbar
+                elif not bar.winfo_ismapped():
+                    bar.pack(side="right", fill="y", before=self.txt)   # claim its space before the text
+            self.txt.config(yscrollcommand=on_scroll)
+            bar.config(command=self.txt.yview)
+            self.txt.pack(side="left", fill="both", expand=True)
+            self._shown_convo = None
             style = ttk.Style(root)
             style.configure("R.TButton", font=("Segoe UI", 9))
             self.btn_pause = ttk.Button(btns, text="Pause listening", style="R.TButton", command=self._toggle_pause)
@@ -235,8 +250,16 @@ class GUI(threading.Thread):
             status = "Paused" if paused else self.status
             self.lbl_status.config(text=status)
             self.dot.config(fg="#8a8f99" if paused else {"Thinking...": "#f0b429", "Speaking": "#4aa3ff"}.get(status, "#3ccf6e"))
-            self.lbl_you.config(text=f"You: {self.you}" if self.you else "")
-            self.lbl_him.config(text=f"Richard: {self.him}" if self.him else "")
+            if (self.you, self.him) != self._shown_convo:      # only redraw when it changes (keeps your scroll)
+                self._shown_convo = (self.you, self.him)
+                self.txt.config(state="normal")
+                self.txt.delete("1.0", "end")
+                if self.you:
+                    self.txt.insert("end", f"You: {self.you}", "you")
+                if self.him:
+                    self.txt.insert("end", ("\n" if self.you else "") + f"Richard: {self.him}", "him")
+                self.txt.config(state="disabled")
+                self.txt.yview_moveto(0)
             self.btn_pause.config(text="Resume listening" if paused else "Pause listening")
             self.btn_pet.config(text="Hide buddy" if self.pet.visible else "Show buddy")
         self.root.after(200, self._poll)

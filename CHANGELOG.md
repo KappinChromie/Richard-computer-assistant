@@ -2,6 +2,11 @@
 
 All notable changes to Richard. The newest version is at the top.
 
+## [1.6.1] - 2026-12-03
+
+### Fixed
+- **Long replies in Richard's window:** the text no longer gets cut off and the buttons no longer disappear. The conversation area now scrolls (with a scrollbar that only shows when needed), and the window stays the same size.
+
 ## [1.6.0] - 2026-11-29
 
 ### Added
