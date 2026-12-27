@@ -116,6 +116,8 @@ Richard can play anything on Spotify, skip, like songs, add to your queue, and c
 - Say **"Richard"** and wait for the beep, then speak. Or say it all at once: *"Richard, open Spotify."*
 - After he answers, he listens for a couple of seconds, so you can follow up without saying his name.
 - Say **"stop"** to interrupt him.
+- **Stop him without saying anything:** press **Ctrl+Alt+Backspace** (Windows), click the buddy while he's talking, press **Stop** in his window, or pick **Stop talking** from the tray icon.
+- **Talking to someone else?** Before he reacts, Richard listens to the recording a second time (on your computer) to check you really said his name. And if what he hears doesn't sound meant for him, he usually stays quiet. (If he starts missing you, put `double_check = false` under `[wake]` in your `settings.toml`.)
 - Want a different name? Change it in **Settings → General → Wake word**. Most common words and names work, like *Jarvis*, *Friday*, *Computer* or *Luna*.
 - Add **"in the background"** to anything that opens something (*"play lofi on Spotify in the background"*) and it opens minimized, without stealing your screen while you're gaming.
 
@@ -154,7 +156,8 @@ Ask for something that happens *inside* an app, even several steps in a row, and
 
 - **He always asks first** before anything that sends, posts, deletes or can't be undone: *"Send 'running late' to Sam on Discord?"* Answer yes or no.
 - **He never** types passwords, card numbers or codes, and never buys or pays for anything.
-- **To stop him:** say **"stop"**, or just move your mouse.
+- **He won't** type into terminals, the Run box, the Start menu's search or the registry editor.
+- **To stop him:** say **"stop"**, press **Ctrl+Alt+Backspace**, or just move your mouse.
 - It's best at normal apps and websites (Discord, Chrome, File Explorer, Settings, Office, Google Docs...). For apps that don't describe their buttons, he can look at one screenshot of that window using Google Gemini (switch that off in **Settings → General**).
 
 ---
@@ -227,9 +230,10 @@ Your settings, memory and notes are kept in `%APPDATA%\Richard` (Linux: `~/.conf
 
 - **"Windows protected your PC":** click **More info**, then **Run anyway**. This happens because the app isn't code-signed.
 - **He doesn't hear me:** check **Settings → General → Microphone**, and move the **Wake sensitivity** slider to the left.
-- **He wakes up by accident:** move **Wake sensitivity** to the right.
-- **"I can't reach any of my AI providers":** add or check your keys in **Settings → API keys**.
-- **Something else:** [report a bug](https://github.com/KappinChromie/Richard-computer-assistant/issues/new/choose). Your log is in `%APPDATA%\Richard\data\richard.log` (Linux: `~/.local/share/richard/richard.log`).
+- **He wakes up by accident:** move **Wake sensitivity** to the right. (He already double-checks for his name; to stop him quietly, press Ctrl+Alt+Backspace.)
+- **"I can't reach any of my AI services":** check your internet connection, and your keys in **Settings → API keys**.
+- **"My free AI services are all busy":** you've hit their free limits. Wait a minute, or add another free key.
+- **Something else:** [report a bug](https://github.com/KappinChromie/Richard-computer-assistant/issues/new/choose). Your log is in `%APPDATA%\Richard\data\richard.log` (Linux: `~/.local/share/richard/richard.log`). It contains what you said to Richard, so read it through before sharing it.
 
 ## 🛠️ For developers
 

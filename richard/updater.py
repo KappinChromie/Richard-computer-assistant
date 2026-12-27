@@ -9,7 +9,6 @@ import hashlib
 import logging
 import os
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -81,13 +80,27 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
+def _verify(path: str, name: str, sums: dict | None):
+    """Raise unless the file matches the release's published SHA-256. No checksum = no install."""
+    if not sums:
+        raise RuntimeError("this release has no checksums, so I can't make sure the download is genuine")
+    r = requests.get(sums["browser_download_url"], headers=HEADERS, timeout=15)
+    r.raise_for_status()
+    expected = next((ln.split()[0].lower() for ln in r.text.splitlines()
+                     if len(ln.split()) == 2 and ln.split()[1].lstrip("*") == name), None)
+    if not expected:
+        raise RuntimeError("the release's checksum list doesn't include this download")
+    if expected != _sha256(path):
+        raise RuntimeError("the download was corrupted (checksum mismatch) - try again")
+
+
 def download_and_install():
     res = last_result or check()
     if not res.get("newer") or not res.get("asset"):
         raise RuntimeError("no update available for this system")
     asset = res["asset"]
     if paths.IS_WINDOWS:
-        tmp = os.path.join(tempfile.gettempdir(), asset["name"])
+        tmp = os.path.join(tempfile.mkdtemp(prefix="richard_update_"), asset["name"])   # a folder nobody can guess
     else:
         # Linux: download right next to the AppImage being replaced. /tmp is often a different
         # drive (e.g. in memory on Arch), and a file can't be moved across drives in one step.
@@ -102,12 +115,11 @@ def download_and_install():
         if os.path.exists(tmp):                               # don't leave half a download behind
             os.remove(tmp)
         raise
-    if res.get("sums"):                                       # make sure the download is intact
-        sums = requests.get(res["sums"]["browser_download_url"], headers=HEADERS, timeout=15).text
-        expected = next((ln.split()[0] for ln in sums.splitlines() if ln.strip().endswith(asset["name"])), None)
-        if expected and expected.lower() != _sha256(tmp):
-            os.remove(tmp)
-            raise RuntimeError("the download was corrupted (checksum mismatch) - try again")
+    try:
+        _verify(tmp, asset["name"], res.get("sums"))
+    except BaseException:
+        os.remove(tmp)
+        raise
     log.info("installing update %s", res["version"])
     if paths.IS_WINDOWS:
         subprocess.Popen([tmp, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
@@ -131,7 +143,8 @@ def start_background_checks(gui, cfg):
         while True:
             try:
                 res = check()
-                skipped = cfg.get("updates", {}).get("skipped", "")
+                from .config import user_settings
+                skipped = user_settings().get("updates", {}).get("skipped", "")       # may have changed since start
                 if res["newer"] and res["version"] != skipped:
                     gui.call(lambda: gui.update_available(res))
             except Exception as e:  # noqa: BLE001

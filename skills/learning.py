@@ -21,9 +21,7 @@ def learn_about_user(note: Annotated[str, "What to remember, as a clear rule, e.
     note = note.strip()
     if not note:
         return "Nothing to save."
-    facts = storage.load("facts", [])
-    low = note.lower()
-    facts = [f for f in facts if f.get("fact", "").lower() != low]          # no duplicates
-    facts.append({"fact": note, "kind": kind, "added": datetime.now().isoformat(timespec="minutes")})
-    storage.save("facts", facts)
+    new = {"fact": note, "kind": kind, "added": datetime.now().isoformat(timespec="minutes")}
+    storage.update("facts", [], lambda facts: [f for f in facts                      # no duplicates
+                                               if f.get("fact", "").lower() != note.lower()] + [new])
     return "Saved to your memory vault, I'll get it right from now on."

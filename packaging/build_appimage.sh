@@ -40,11 +40,19 @@ Terminal=false
 X-AppImage-Version=$VERSION
 EOF
 
-TOOL="$ROOT/build/appimagetool"
-if [ ! -x "$TOOL" ]; then
-  curl -fsSL -o "$TOOL" \
-    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-  chmod +x "$TOOL"
-fi
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" "$ROOT/dist/Richard-$VERSION-x86_64.AppImage"
+# Fixed versions, checked before use: the packing tool, and the small runtime it puts inside the AppImage
+# (left alone, the tool downloads whatever runtime is newest).
+fetch() {   # fetch <file> <sha256> <url>
+  [ -f "$1" ] || curl -fsSL -o "$1" "$3"
+  echo "$2  $1" | sha256sum -c - || { rm -f "$1"; echo "$1 isn't the expected file"; exit 1; }
+}
+TOOL="$ROOT/build/appimagetool-1.9.1"
+RUNTIME="$ROOT/build/appimage-runtime-20251108"
+fetch "$TOOL" ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 \
+  https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+fetch "$RUNTIME" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d \
+  https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+chmod +x "$TOOL"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream --runtime-file "$RUNTIME" \
+  "$APPDIR" "$ROOT/dist/Richard-$VERSION-x86_64.AppImage"
 echo "built dist/Richard-$VERSION-x86_64.AppImage"

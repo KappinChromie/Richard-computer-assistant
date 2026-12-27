@@ -157,6 +157,15 @@ def focused_kind() -> str:
         return ""
 
 
+def focused_password() -> bool:
+    """Is the cursor in a password box right now?"""
+    try:
+        auto, _ = _auto()
+        return bool(auto.GetFocusedElement().CurrentIsPassword)
+    except Exception:  # noqa: BLE001 - nothing focused
+        return False
+
+
 # ======================================================================= windows
 class _RECT(ctypes.Structure):
     _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]

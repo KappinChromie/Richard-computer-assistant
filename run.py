@@ -17,6 +17,7 @@ import logging.handlers
 import os
 import sys
 import threading
+import time
 import types
 
 from richard import __version__, paths, tools
@@ -34,7 +35,7 @@ def setup_logging(debug: bool):
     if sys.stdout is not None:                       # pythonw has no console
         handlers.append(logging.StreamHandler(sys.stdout))
     logging.basicConfig(level=logging.DEBUG if debug else logging.INFO, handlers=handlers,
-                        format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+                        format="%(asctime)s %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     for noisy in ("urllib3", "asyncio", "comtypes", "PIL"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # Crashes leave a trace: Python errors go to the log, and crashes inside native libraries
@@ -90,12 +91,8 @@ def wait_for_exit(pid: int, timeout: float = 15):
 
 
 def load_vosk(cfg):
-    from vosk import Model, SetLogLevel
-    SetLogLevel(-1)
-    path = paths.model_dir(cfg["wake"]["model_path"])
-    if not path.exists():
-        sys.exit(f"Speech model not found at {path}. See the README (Building from source).")
-    return Model(str(path))
+    from richard import speech_model
+    return speech_model.load(cfg)
 
 
 class Controls:
@@ -106,7 +103,9 @@ class Controls:
         self.tray = None
 
     def pause(self):
+        from richard.hush import hush
         self.paused.set()
+        hush()                                          # Pause means quiet now, not after this sentence
         if self.mic:
             self.mic.pause()
         if self.tray:
@@ -131,8 +130,12 @@ class Controls:
         os._exit(0)
 
 
+RETRY_SECONDS = 3.0           # between tries to (re)connect the microphone
+
+
 def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
-    from richard.audio import Mic
+    from richard import hush
+    from richard.audio import Mic, MicLost
     from richard.bargein import BargeIn
     from richard.stt import STT
     from richard.wakeword import WakeListener
@@ -140,16 +143,21 @@ def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
     log.info("Loading the speech model...")
     model = load_vosk(cfg)
     log.info("Opening the microphone...")
-    try:
-        mic = Mic(cfg["audio"])
-    except Exception as e:  # noqa: BLE001 - no mic / audio system problem: stay open and say so
-        log.exception("couldn't open the microphone")
-        if gui:
-            gui.status = "Can't use the microphone - check Settings > General"
-            gui.him = f"I couldn't open your microphone ({e}). Plug one in or pick another in Settings > " \
-                      "General > Microphone, then restart me."
-        threading.Event().wait()                   # keep the window (and Settings) open
-        return
+    mic, told = None, False
+    while mic is None:                                   # no mic yet: stay open, say so, keep trying
+        try:
+            mic = Mic(cfg["audio"])
+        except Exception as e:  # noqa: BLE001
+            if not told:
+                log.exception("couldn't open the microphone")
+                told = True
+            if gui:
+                gui.status = "Can't use the microphone - check Settings > General"
+                gui.him = f"I couldn't open your microphone ({e}). Plug one in and I'll pick it up, or choose " \
+                          "another in Settings > General > Microphone."
+            time.sleep(RETRY_SECONDS)
+    if told and gui:
+        gui.him = ""
     tools.app.mic = controls.mic = mic
     wake = WakeListener(model, cfg["wake"], cfg["audio"], mic)
     stt = STT(cfg["stt"], model, cfg["wake"].get("word", "richard"))
@@ -158,6 +166,7 @@ def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
     followup = conv.get("followup_seconds", 6)
     if conv.get("stop_to_interrupt", True):
         BargeIn(model, mic, tts, word=wake.word).start()
+    hush.start_hotkey(conv.get("stop_hotkey", ""))
 
     def status(s):
         if gui:
@@ -165,13 +174,19 @@ def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
 
     listening = f'Listening for "{wake.word.title()}"'
     log.info("Listening for '%s' (noise floor %.0f).", wake.word, mic.floor)
-    while True:
+
+    def turn():
         status(listening)
         hit = wake.wait()
+        if not wake.confirm(hit):
+            log.info("thought I heard my name, but a second listen says no")
+            return
+        hush.hushed.clear()
         text = ""
         if hit.inline_audio:                      # "Richard, open spotify" in one go
             status("Thinking...")
             text = stt.transcribe(hit.inline_audio, strip_wake=True)
+        sure = bool(text) and stt.heard_name
         if not text:
             if cfg["wake"].get("chime", True):
                 tts.chime()
@@ -180,7 +195,7 @@ def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
             audio = mic.record_command()
             if not audio:
                 log.info("(heard nothing)")
-                continue
+                return
             status("Thinking...")
             text = stt.transcribe(audio, strip_wake=True)
 
@@ -190,7 +205,14 @@ def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
             status("Thinking...")
             if gui:
                 gui.you, gui.him = text, ""
-            reply = agent.ask(text)
+            agent.by_voice = not sure                  # name + request in one breath: certainly for him
+            reply, sure = agent.ask(text), False
+            if hush.hushed.is_set():                  # you stopped him while he was thinking
+                return
+            if not reply:                             # overheard talk that wasn't for him
+                if gui:
+                    gui.you = ""
+                return
             if gui:
                 gui.him = reply
             status("Speaking")
@@ -204,9 +226,32 @@ def voice_loop(cfg, agent: Agent, tts: TTS, gui, controls: Controls):
                     status("Thinking...")
                     text = stt.transcribe(audio, strip_wake=True)
 
+    def reconnect():
+        log.warning("the microphone stopped sending sound - reconnecting")
+        status("Microphone stopped - reconnecting...")
+        while True:
+            time.sleep(RETRY_SECONDS)
+            try:
+                mic.reopen()
+                log.info("microphone is back")
+                return
+            except Exception:  # noqa: BLE001 - still unplugged
+                continue
+
+    while True:
+        try:
+            turn()
+        except MicLost:
+            reconnect()
+        except Exception:  # noqa: BLE001 - one bad moment must never stop him listening
+            log.exception("something went wrong - carrying on")
+            tts.say("Sorry, something went wrong there. Try that again.")
+            time.sleep(min(1.0, RETRY_SECONDS))
+
 
 def text_loop(agent: Agent, tts: TTS | None):
     print("Type to Richard (empty line to quit).")
+    agent.by_voice = False
     while True:
         try:
             text = input("You: ").strip()

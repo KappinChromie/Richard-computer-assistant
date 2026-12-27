@@ -32,5 +32,5 @@ body:
     id: log
     attributes:
       label: Log (optional but very helpful)
-      description: Paste the last ~50 lines of `%APPDATA%\Richard\data\richard.log` (Settings → About → Open my Richard folder). Check it contains no keys first.
+      description: Paste the last ~50 lines of `%APPDATA%\Richard\data\richard.log` (Settings → About → Open my Richard folder). ⚠️ The log contains what you said to Richard and what he answered, and this page is public. Read it through first and remove anything private.
       render: text

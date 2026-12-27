@@ -116,7 +116,7 @@ def start_buddy_game(game: Literal["parkour_challenge", "hide_and_seek", "tag", 
         return err
     if game == "hide_and_seek":
         from richard import world
-        if not world.desktop_icons(0):
+        if IS_WINDOWS and not world.desktop_icons(0):     # Linux: he hides behind a window
             return "There are no files on the desktop to hide in, so hide and seek can't start."
     app.pet.do("start_game", game)
     tips = {"tag": "Tag started: after a 3-second countdown you (Richard) chase their mouse cursor; they keep it away as long as they can.",

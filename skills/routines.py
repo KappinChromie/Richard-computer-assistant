@@ -11,8 +11,8 @@ def _routines_for_prompt() -> str:
     if not items:
         return ""
     lines = "\n".join(f'- "{r["trigger"]}" -> {r["actions"]}' for r in items[:40])
-    return ("The user's routines (if they say one of these phrases, or something very close, do its actions "
-            "with your tools):\n" + lines)
+    return ("The user's routines (if they say one of these phrases, do its actions with your tools; "
+            "never for a different or opposite phrase):\n" + lines)
 
 
 @tool
@@ -41,4 +41,7 @@ def list_routines() -> str:
 def delete_routine(trigger: Annotated[str, "The routine's phrase, e.g. 'wake up'"]) -> str:
     """Delete one of the user's routines (custom voice commands)."""
     r = routines.delete(trigger)
-    return f'Deleted your "{r["trigger"]}" routine.' if r else f'I don\'t have a routine called "{trigger}".'
+    if r:
+        return f'Deleted your "{r["trigger"]}" routine.'
+    have = ", ".join(f'"{x["trigger"]}"' for x in routines.all_routines())
+    return f'I don\'t have a routine called "{trigger}".' + (f" You have: {have}. Ask which one they mean." if have else "")

@@ -92,6 +92,9 @@ class SettingsWindow:
         self.win.geometry("600x640")
         self.win.minsize(520, 480)
         self.needs_restart = False
+        self.canvases: list[tk.Canvas] = []
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.win.bind(ev, self._wheel)
         style = ttk.Style(self.win)
         try:
             style.theme_use("clam")
@@ -130,9 +133,15 @@ class SettingsWindow:
         canvas.configure(yscrollcommand=sb.set)
         canvas.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units")
-                        if str(e.widget).startswith(str(self.win)) else None, add="+")
+        self.canvases.append(canvas)
         return inner
+
+    def _wheel(self, e):
+        """Scroll the open tab. (Bound to this window only, so nothing is left behind when it closes.)"""
+        step = {4: -1, 5: 1}.get(e.num) or int(-e.delta / 120) or (-1 if e.delta > 0 else 1)   # 4/5 = Linux
+        for c in self.canvases:
+            if c.winfo_ismapped():
+                c.yview_scroll(step, "units")
 
     def _section(self, parent, title, sub=""):
         f = tk.Frame(parent, bg=CARD, padx=12, pady=10)
@@ -161,7 +170,7 @@ class SettingsWindow:
                 res = work()
             except Exception as e:  # noqa: BLE001
                 res = e
-            self.root.after(0, lambda: done(res))
+            self.gui.call(lambda: done(res) if self.win.winfo_exists() else None)   # on the window's thread
         threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------------ API keys
@@ -249,7 +258,7 @@ class SettingsWindow:
                 return
             status.config(text="Asking the server for its models...", fg=SUB)
             find.config(state="disabled")
-            k = typed_key()
+            k, addr = typed_key(), url.get()
 
             def done(res):
                 find.config(state="normal")
@@ -264,7 +273,7 @@ class SettingsWindow:
                     model.set(ids[0])
                 status.config(text=f"✓ Found {len(ids)} model{'s' if len(ids) != 1 else ''}. Pick one, then Save.",
                               fg=OK)
-            self._bg(lambda: llm.list_models(url.get(), k), done)
+            self._bg(lambda: llm.list_models(addr, k), done)
 
         def save():
             base, m = url.get().strip().rstrip("/"), model.get().strip()
@@ -273,7 +282,11 @@ class SettingsWindow:
                 return
             k = key.get().strip()
             if k and k != LOCKED:
-                keys.put(llm.CUSTOM_KEY, k)
+                try:
+                    keys.put(llm.CUSTOM_KEY, k)
+                except keys.KeySaveError as e:
+                    status.config(text=f"✗ {e}", fg=BAD)
+                    return
                 os.environ[llm.CUSTOM_KEY] = k
                 key.delete(0, "end")
                 key.insert(0, LOCKED)
@@ -314,7 +327,11 @@ class SettingsWindow:
         if not value:
             status.config(text="Paste your key in the box first.", fg=WARN)
             return
-        keys.put(var, value)
+        try:
+            keys.put(var, value)
+        except keys.KeySaveError as e:
+            status.config(text=f"✗ {e}", fg=BAD)
+            return
         self._set_key_row(pid, var, rows, status, locked=True)
         missing = [v for v in rows if not keys.is_saved(v)]
         if missing:
@@ -872,13 +889,8 @@ class SettingsWindow:
 
 def _in_vocabulary(word: str, cfg) -> bool:
     try:
-        import vosk
-        from vosk import Model, SetLogLevel
-        SetLogLevel(-1)
-        global _MODEL
-        if "_MODEL" not in globals():
-            _MODEL = Model(str(paths.model_dir(cfg["wake"]["model_path"])))
-        return vosk._c.vosk_model_find_word(_MODEL._handle, word.encode()) >= 0
+        from . import speech_model
+        return speech_model.knows(word, cfg)            # the copy Richard already uses, not a second one
     except Exception:  # noqa: BLE001
         return True                     # can't check: let them try
 

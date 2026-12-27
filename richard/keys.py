@@ -51,19 +51,30 @@ def _file_load() -> dict:
         return {}
 
 
+# Linux without a working keyring keeps keys in a file only you can read. Windows always has its
+# Credential Manager, so there a failure is reported instead of quietly writing keys to a file.
+FILE_FALLBACK = not paths.IS_WINDOWS
+
+
+class KeySaveError(Exception):
+    pass
+
+
 def _file_save(d: dict):
-    _FILE.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    try:
-        os.chmod(_FILE, 0o600)
-    except OSError:
-        pass
+    tmp = _FILE.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)          # private from the first moment
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    os.replace(tmp, _FILE)
 
 
 def get(var: str) -> str:
     kr = _keyring()
     if kr:
         try:
-            return kr.get_password(SERVICE, var) or ""
+            if v := kr.get_password(SERVICE, var):
+                return v
         except Exception as e:  # noqa: BLE001
             log.warning("keyring read failed: %s", e)
     return _file_load().get(var, "")
@@ -72,11 +83,18 @@ def get(var: str) -> str:
 def put(var: str, value: str):
     value = value.strip()
     kr = _keyring()
-    if kr:
-        kr.set_password(SERVICE, var, value)
-    else:
-        d = _file_load()
-        d[var] = value
+    try:
+        if kr:
+            kr.set_password(SERVICE, var, value)
+    except Exception as e:  # noqa: BLE001 - locked, no desktop session...
+        if not FILE_FALLBACK:
+            raise KeySaveError(f"Windows Credential Manager wouldn't save the key ({type(e).__name__})") from None
+        log.warning("the keyring wouldn't save (%s): using the private key file", type(e).__name__)
+        kr = None
+    d = _file_load()
+    if not kr:
+        _file_save({**d, var: value})
+    elif d.pop(var, None) is not None:                 # it's in the keyring now
         _file_save(d)
     os.environ[var] = value                        # takes effect immediately
 
@@ -116,7 +134,11 @@ def import_env_file(path) -> int:
         k, _, v = line.strip().partition("=")
         v = v.strip().strip("\"'")
         if k.strip() in ALL_VARS and v and not get(k.strip()):
-            put(k.strip(), v)
+            try:
+                put(k.strip(), v)
+            except KeySaveError as e:
+                log.warning("%s", e)
+                return n                               # try again next start
             n += 1
     marker.write_text(f"imported {n} keys", encoding="utf-8")
     return n

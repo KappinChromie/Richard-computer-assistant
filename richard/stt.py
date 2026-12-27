@@ -28,6 +28,7 @@ class STT:
         self.model = vosk_model
         self.wake_re = re.compile(
             rf"^\W*(?:(?:hey|ok|okay|yo)\W+)?{re.escape(wake_word)}\b\W*", re.I)
+        self.heard_name = False                 # did the last transcript start with his name?
 
     def transcribe(self, pcm: bytes, strip_wake=False) -> str:
         for engine in self.order:
@@ -42,6 +43,7 @@ class STT:
             if text is None:
                 continue
             text = text.strip()
+            self.heard_name = bool(self.wake_re.match(text))
             if strip_wake:
                 text = self.wake_re.sub("", text).strip()
             return "" if text.lower().strip(" .!?") in JUNK else text

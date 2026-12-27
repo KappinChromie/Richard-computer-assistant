@@ -88,7 +88,7 @@ def make(root, *, click_through: bool = False) -> tk.Toplevel:
     win.attributes("-topmost", True)
     info = {"win": win, "click_through": click_through, "rects": [], "styled": False, "key": None, "argb": argb}
     _windows[str(win)] = info
-    win.bind("<Destroy>", lambda e, w=win: _windows.pop(str(w), None) if e.widget is w else None, add="+")
+    win.bind("<Destroy>", lambda e, w=win: _free_gc(_windows.pop(str(w), {})) if e.widget is w else None, add="+")
     if argb:
         win.bind("<Expose>", lambda e, w=win: _put(w) if e.widget is w else None, add="+")
         win.bind("<Map>", lambda e, w=win: _put(w) if e.widget is w else None, add="+")
@@ -340,7 +340,11 @@ def _xlib():
         lib.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
                                    ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p),
                                    ctypes.POINTER(ctypes.c_uint)]
-        _x11 = (lib, lib.XOpenDisplay(None), ctypes)
+        lib.XFreeGC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        dpy = lib.XOpenDisplay(None)
+        if not dpy:
+            raise RuntimeError("can't connect to the display")
+        _x11 = (lib, dpy, ctypes)
     return _x11
 
 
@@ -404,6 +408,13 @@ def _paint(win, img, key=None, ox=0, oy=0):
     _put(win)
 
 
+def _free_gc(info):
+    """Give a window's drawing context back to the display server."""
+    gc = info.pop("gc", None)
+    if gc and _x11:
+        _x11[0].XFreeGC(_x11[1], gc)
+
+
 def _put(win):
     info = _windows.get(str(win))
     if not info or not info.get("last"):
@@ -413,13 +424,17 @@ def _put(win):
         wid = win.winfo_id()
         if info.get("gc_for") != wid:
             attrs = (ctypes.c_byte * 256)()
-            lib.XGetWindowAttributes(dpy, wid, attrs)
+            if not lib.XGetWindowAttributes(dpy, wid, attrs):
+                return
+            _free_gc(info)
             info["visual"] = ctypes.c_void_p.from_buffer(attrs, 24).value     # XWindowAttributes.visual
             info["gc"] = lib.XCreateGC(dpy, wid, 0, None)
             info["gc_for"] = wid
         buf, w, h, ox, oy = info["last"]
         cbuf = ctypes.create_string_buffer(buf, len(buf))
         ximg = lib.XCreateImage(dpy, info["visual"], 32, 2, 0, cbuf, w, h, 32, 0)    # 2 = ZPixmap
+        if not ximg:
+            return
         lib.XPutImage(dpy, wid, info["gc"], ximg, 0, 0, ox, oy, w, h)
         ctypes.c_void_p.from_address(ximg + 16).value = None       # the pixels are ours: free only the header
         lib.XFree(ximg)

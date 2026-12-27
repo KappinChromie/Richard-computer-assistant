@@ -1,5 +1,6 @@
 """Windows helpers (ctypes only): windows, clipboard, typing, known folders."""
 import ctypes
+import threading
 import os
 import time
 import uuid
@@ -53,6 +54,20 @@ user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
 user32.IsIconic.argtypes = [wt.HWND]
 user32.SetForegroundWindow.argtypes = [wt.HWND]
 _EnumProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+
+_com = threading.local()
+
+
+def com_ready():
+    """Windows' COM system (audio, search, voices) has to be set up once on every thread that uses it."""
+    if not getattr(_com, "ok", False):
+        import comtypes
+        try:
+            comtypes.CoInitialize()
+        except OSError:                                  # already set up in another mode: usable
+            pass
+        _com.ok = True
 
 
 def app_windows() -> list[dict]:
@@ -115,6 +130,9 @@ def _open_clipboard():
     raise RuntimeError("clipboard is busy")
 
 
+kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+
+
 def get_clipboard() -> str:
     _open_clipboard()
     try:
@@ -122,6 +140,8 @@ def get_clipboard() -> str:
         if not h:
             return ""
         p = kernel32.GlobalLock(h)
+        if not p:
+            return ""
         try:
             return ctypes.wstring_at(p)
         finally:
@@ -135,12 +155,16 @@ def set_clipboard(text: str):
     size = ctypes.sizeof(data)
     _open_clipboard()
     try:
-        user32.EmptyClipboard()
         h = kernel32.GlobalAlloc(0x0002, size)        # GMEM_MOVEABLE
-        p = kernel32.GlobalLock(h)
+        p = kernel32.GlobalLock(h) if h else None
+        if not p:
+            raise RuntimeError("Windows couldn't make room on the clipboard")
         ctypes.memmove(p, data, size)
         kernel32.GlobalUnlock(h)
-        user32.SetClipboardData(CF_UNICODETEXT, h)
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_UNICODETEXT, h):    # (otherwise the clipboard owns it now)
+            kernel32.GlobalFree(h)
+            raise RuntimeError("the clipboard wouldn't take the text")
     finally:
         user32.CloseClipboard()
 
@@ -263,14 +287,6 @@ def run_in_background(launch, hints: set[str] | None = None, seconds: float = 10
                 time.sleep(0.12)
 
     threading.Thread(target=tame, daemon=True, name="background-launch").start()
-
-
-def launch(fn, background: bool, hints=frozenset()):
-    """Call fn() normally, or via run_in_background when the user asked for 'in the background'."""
-    if background:
-        run_in_background(fn, set(hints))
-    else:
-        fn()
 
 
 def open_in_explorer(path: str | os.PathLike, select=False):

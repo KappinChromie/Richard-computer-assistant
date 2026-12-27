@@ -1,10 +1,11 @@
 """Spotify Web API client with PKCE login (no client secret needed).
 
-One-time:  put SPOTIFY_CLIENT_ID in .env, then run  run.bat --spotify-login
+One-time setup: Settings > API keys > Spotify (Client ID, then Connect Spotify).
 The refresh token is saved in data/spotify_token.json and renewed automatically.
 """
 import base64
 import hashlib
+import html
 import http.server
 import os
 import secrets
@@ -47,7 +48,7 @@ class SpotifyError(Exception):
 def _client_id() -> str:
     cid = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
     if not cid:
-        raise SpotifyError("SPOTIFY_CLIENT_ID is missing from .env")
+        raise SpotifyError("your Spotify Client ID isn't set yet - add it in Settings > API keys > Spotify")
     return cid
 
 
@@ -72,13 +73,15 @@ def login(timeout=300, on_url=None) -> str:
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             if urllib.parse.urlparse(self.path).path != "/callback":
                 self.send_response(404); self.end_headers(); return
+            if not secrets.compare_digest(q.get("state", [""])[0].encode(), state.encode()):
+                self.send_response(400); self.end_headers(); return          # not the login we started
             got.update({k: v[0] for k, v in q.items()})
-            ok = "code" in got and got.get("state") == state
+            ok = "code" in got
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             msg = ("Richard is connected to Spotify. You can close this tab." if ok
-                   else f"Spotify login failed: {got.get('error', 'unknown error')}. You can close this tab.")
+                   else f"Spotify login failed: {html.escape(got.get('error', 'unknown error'))}. You can close this tab.")
             self.wfile.write(f"<html><body style='font-family:Segoe UI;padding:40px'><h2>{msg}</h2></body></html>".encode())
 
         def log_message(self, *a):
@@ -134,7 +137,8 @@ def _token(force_refresh=False) -> str:
             r = requests.post("https://accounts.spotify.com/api/token", timeout=15, data={
                 "grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": _client_id()})
             if r.status_code != 200:
-                raise SpotifyError(f"couldn't refresh Spotify login ({r.status_code}) - run run.bat --spotify-login again")
+                raise SpotifyError(f"the Spotify login expired ({r.status_code}) - press Connect Spotify in "
+                                   "Settings > API keys to sign in again")
             _save(r.json())
             tok = storage.load("spotify_token", {})
         return tok["access_token"]

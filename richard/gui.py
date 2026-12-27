@@ -3,6 +3,7 @@
 Other threads talk to it only through `call(fn)` and the `status` fields.
 Closing the window (X, or right-click on the taskbar -> Close) quits Richard.
 """
+import logging
 import queue
 import threading
 
@@ -17,6 +18,8 @@ class NoPet:
 
     def __getattr__(self, name):
         return lambda *a, **k: None
+
+log = logging.getLogger("richard.gui")
 
 
 class GUI(threading.Thread):
@@ -56,8 +59,9 @@ class GUI(threading.Thread):
         p = getattr(self, "pet", None)
         if p is None:
             return {}
-        return {"visible": p.visible, "mode": p.mode, "items": sorted(p.items),
-                "game": p.game.name if p.game else None}
+        game = p.game                               # (read once: the window thread may change it meanwhile)
+        return {"visible": p.visible, "mode": p.mode, "items": sorted(list(p.items)),
+                "game": game.name if game else None}
 
     def _offer_linux_helper(self):
         """GNOME/KDE on Wayland: the first time the buddy appears, explain the helper and ask."""
@@ -119,7 +123,6 @@ class GUI(threading.Thread):
                            chill_sleep_after=self.pet_cfg.get("chill_sleep_after", 60),
                            dance_to_music=self.pet_cfg.get("dance_to_music", True))
         except Exception:  # noqa: BLE001 - e.g. Linux without an X server: Richard still works
-            import logging
             logging.getLogger(__name__).exception("desktop buddy unavailable")
             self.pet = NoPet()
         if not paths.IS_WINDOWS and not isinstance(self.pet, NoPet):
@@ -176,6 +179,8 @@ class GUI(threading.Thread):
             self.btn_pet = ttk.Button(btns, text="Show buddy", style="R.TButton", command=self._toggle_pet)
             if not isinstance(self.pet, NoPet):
                 self.btn_pet.pack(side="left", padx=6)
+            from .hush import hush
+            self.btn_stop = ttk.Button(btns, text="Stop", style="R.TButton", command=hush, width=6)
             self.update_bar = tk.Label(root, text="", font=("Segoe UI Semibold", 9), fg="#10351f", bg="#3ccf6e",
                                        cursor="hand2", pady=3)
             self.update_bar.bind("<Button-1>", lambda e: self._open_settings("Updates"))
@@ -240,11 +245,15 @@ class GUI(threading.Thread):
         self.pet.hide() if self.pet.visible else self.pet.show()
 
     def _poll(self):
-        try:
-            while True:
-                self.q.get_nowait()()
-        except queue.Empty:
-            pass
+        while True:
+            try:
+                fn = self.q.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 - one failed action mustn't freeze the window
+                log.exception("window action failed")
         if self.show_window:
             paused = self.controls.paused.is_set()
             status = "Paused" if paused else self.status
@@ -260,6 +269,9 @@ class GUI(threading.Thread):
                     self.txt.insert("end", ("\n" if self.you else "") + f"Richard: {self.him}", "him")
                 self.txt.config(state="disabled")
                 self.txt.yview_moveto(0)
+            active = not paused and not (status.startswith("Listening for \"") or status.startswith("Starting"))
+            if active != bool(self.btn_stop.winfo_manager()):          # only there when there's something to stop
+                self.btn_stop.pack(side="right") if active else self.btn_stop.pack_forget()
             self.btn_pause.config(text="Resume listening" if paused else "Pause listening")
             self.btn_pet.config(text="Hide buddy" if self.pet.visible else "Show buddy")
         self.root.after(200, self._poll)

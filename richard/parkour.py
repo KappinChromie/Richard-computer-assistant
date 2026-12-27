@@ -477,7 +477,7 @@ class Runner:
             below = w.platform_below(x, y)
             return w, below
         self.after = "fall"
-        self.planner.request(find)
+        self.planner.request(find, "fall")
 
     def go_random(self):
         k, x, y = self.k, self.pet.x, self.pet.y
@@ -501,7 +501,7 @@ class Runner:
             moves, _ = plan(w, start, goal, ab)
             return w, start, moves
         self.state, self.after = "thinking", "route"
-        self.planner.request(work)
+        self.planner.request(work, "route")
 
     def go_to(self, tx: float, ty: float, on_arrive=None):
         """Plan a route to a point on a surface (e.g. a flag) and call on_arrive when there."""
@@ -522,14 +522,14 @@ class Runner:
             return w, start, [hop(n.x, n.y, tx, ty, k)]
         self.on_arrive = on_arrive
         self.state, self.after = "thinking", "route"
-        self.planner.request(work)
+        self.planner.request(work, "route")
 
     # ---------------------------------------------------------------- per frame
     def tick(self, now: float) -> Pose | None:
         from .sprites import Pose as P
         pet, k = self.pet, self.k
         pet.extra_lift = 0.0
-        res = self.planner.take()
+        res = self.planner.take(self.after)
         if res is not None and not isinstance(res, Exception):
             if self.after == "fall":
                 self.world, below = res
@@ -773,16 +773,22 @@ class Runner:
 
 
 class Planner:
-    """Runs planning on a worker thread so the animation never stutters."""
+    """Runs planning on a worker thread so the animation never stutters. The newest request wins:
+    a slower, older one is thrown away. `kind` makes sure each caller only gets its own answer."""
     def __init__(self):
         self._lock = threading.Lock()
-        self.result = None
-        self.busy = False
+        self._gen = 0
+        self._result = None                      # (kind, answer)
+        self.pending: str | None = None          # kind being worked on
 
-    def request(self, fn):
-        if self.busy:
-            return
-        self.busy, self.result = True, None
+    @property
+    def busy(self) -> bool:
+        return self.pending is not None
+
+    def request(self, fn, kind: str):
+        with self._lock:
+            self._gen += 1
+            gen, self.pending, self._result = self._gen, kind, None
 
         def work():
             try:
@@ -790,11 +796,19 @@ class Planner:
             except Exception as e:  # noqa: BLE001
                 res = e
             with self._lock:
-                self.result, self.busy = res, False
+                if gen == self._gen:
+                    self._result, self.pending = (kind, res), None
 
         threading.Thread(target=work, daemon=True, name="parkour-plan").start()
 
-    def take(self):
+    def take(self, kind: str | None):
         with self._lock:
-            r, self.result = self.result, None
+            if self._result is None or self._result[0] != kind:
+                return None
+            r, self._result = self._result[1], None
             return r
+
+    def waiting(self, kind: str) -> bool:
+        """Is an answer of this kind still coming (or ready)?"""
+        with self._lock:
+            return self.pending == kind or (self._result is not None and self._result[0] == kind)

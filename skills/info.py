@@ -8,6 +8,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 import requests
 
@@ -68,7 +69,8 @@ def web_answer(question: Annotated[str, "The question, written out in full"]) ->
         s = requests.get("https://en.wikipedia.org/w/api.php", headers=_UA, timeout=8, params={
             "action": "query", "list": "search", "srsearch": question, "format": "json", "srlimit": 1}).json()
         title = s["query"]["search"][0]["title"]
-        page = requests.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{title}",
+        page = requests.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/"
+                            + quote(title.replace(" ", "_"), safe=""),
                             headers=_UA, timeout=8).json()
         return (f"(No live web search available - add a Tavily key in Settings for that. "
                 f"From Wikipedia '{title}':) {page.get('extract', '')[:1200]}")
@@ -135,7 +137,15 @@ _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, as
         ast.USub: operator.neg, ast.UAdd: operator.pos}
 _FUNCS = {n: getattr(math, n) for n in ("sqrt", "sin", "cos", "tan", "log", "log10", "exp", "floor", "ceil",
                                         "radians", "degrees", "factorial")}
-_FUNCS.update(abs=abs, round=round, min=min, max=max)
+
+
+def _factorial(n):
+    if n > 400:
+        raise ValueError("that number is too large")
+    return math.factorial(n)
+
+
+_FUNCS.update(factorial=_factorial, abs=abs, round=round, min=min, max=max)
 _CONSTS = {"pi": math.pi, "e": math.e}
 
 
@@ -146,8 +156,8 @@ def _eval(node):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
         left, right = _eval(node.left), _eval(node.right)
-        if isinstance(node.op, ast.Pow) and abs(right) > 1000:
-            raise ValueError("exponent too large")
+        if isinstance(node.op, ast.Pow) and abs(left) > 1 and abs(right) * math.log10(abs(left)) > 1000:
+            raise ValueError("that number is too large")
         return _OPS[type(node.op)](left, right)
     if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
         return _OPS[type(node.op)](_eval(node.operand))

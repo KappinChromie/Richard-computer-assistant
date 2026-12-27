@@ -3,13 +3,14 @@
 Windows: media keys + Windows' volume mixer.  Linux: MPRIS (playerctl/gdbus) + PipeWire/PulseAudio.
 """
 import ctypes
-import threading
 from typing import Annotated, Literal
 
 from richard.paths import IS_WINDOWS
 from richard.tools import tool
 
-if not IS_WINDOWS:
+if IS_WINDOWS:
+    from richard.winutil import com_ready
+else:
     from richard import linux
 
 _KEYS = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2, "mute_toggle": 0xAD}
@@ -21,19 +22,8 @@ def _press(vk: int):
     user32.keybd_event(vk, 0, 3, 0)        # key up
 
 
-_com = threading.local()
-
-
-def _com_ready():
-    """Windows audio (COM) has to be set up once on each thread that uses it."""
-    if not getattr(_com, "ok", False):
-        import comtypes
-        comtypes.CoInitialize()
-        _com.ok = True
-
-
 def _endpoint():
-    _com_ready()
+    com_ready()
     from pycaw.pycaw import AudioUtilities
     dev = AudioUtilities.GetSpeakers()
     if hasattr(dev, "EndpointVolume"):     # newer pycaw
@@ -104,7 +94,7 @@ class _Stream:
 def _streams() -> list[_Stream]:
     out = []
     if IS_WINDOWS:
-        _com_ready()
+        com_ready()
         from pycaw.pycaw import AudioUtilities
         for s in AudioUtilities.GetAllSessions():
             try:

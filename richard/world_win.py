@@ -45,17 +45,24 @@ def _cloaked(hwnd) -> bool:
     return v.value != 0
 
 
-_exe_cache: dict[int, str] = {}
+_exe_cache: dict[int, tuple[float, str]] = {}      # pid -> (when looked up, program name)
 
 
 def _exe(pid) -> str:
-    if pid not in _exe_cache:
+    if not pid:
+        return ""
+    now = time.monotonic()
+    at, name = _exe_cache.get(pid, (None, ""))
+    if at is None or now - at > 60:                  # process numbers get reused: look again now and then
         try:
             import psutil
-            _exe_cache[pid] = psutil.Process(pid).name().lower()
+            name = psutil.Process(pid).name().lower()
         except Exception:  # noqa: BLE001
-            _exe_cache[pid] = ""
-    return _exe_cache[pid]
+            name = ""
+        if len(_exe_cache) > 500:
+            _exe_cache.clear()
+        _exe_cache[pid] = (now, name)
+    return name
 
 
 def windows(exclude_pid: int | None = None) -> list[Win]:

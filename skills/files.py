@@ -96,6 +96,9 @@ def _index_search(where: str, top=15) -> list[str]:
         return []
     try:
         import comtypes.client
+
+        from richard.winutil import com_ready
+        com_ready()
         conn = comtypes.client.CreateObject("ADODB.Connection")
         conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
         rs = comtypes.client.CreateObject("ADODB.Recordset")
@@ -190,17 +193,22 @@ def save_folder_shortcut(name: Annotated[str, "Short name to use, e.g. 'school'"
     """Remember a name for a folder so 'open <name> folder' always opens it."""
     if not os.path.isdir(path):
         return f"{path} isn't a folder."
-    saved = storage.load("folders", {})
-    saved[name.lower().strip()] = path
-    storage.save("folders", saved)
+    storage.update("folders", {}, lambda saved: {**saved, name.lower().strip(): path})
     return f"Saved: '{name}' opens {path}."
+
+
+# opening these runs them, so they're only ever shown in their folder
+_RUNNABLE = {".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta",
+             ".reg", ".lnk", ".url", ".pif", ".jar", ".py", ".pyw", ".sh", ".run", ".appimage", ".desktop"}
 
 
 @tool
 def find_file(name: Annotated[str, "Part of the file name, e.g. 'resume' or 'tax 2025'"],
               action: Literal["show", "open", "list"] = "show", background: BG = False) -> str:
     """Find a file by name. 'show' highlights it in its folder, 'open' opens it, 'list' just lists matches."""
-    words = [w for w in name.split() if w]
+    words = name.split()
+    if not words:
+        return "Which file? I need at least part of its name."
     where = " AND ".join(f"System.FileName LIKE '%{_esc(w)}%'" for w in words)
     found = (_index_search(f"System.ItemType <> 'Directory' AND {where}", top=40) if IS_WINDOWS
              else _locate(words, want_dir=False))
@@ -212,6 +220,9 @@ def find_file(name: Annotated[str, "Part of the file name, e.g. 'resume' or 'tax
         return f"Couldn't find a file matching {name}."
     if action == "list" or len(hits) > 1 and action != "show":
         return "Matches (newest first):\n" + "\n".join(hits[:8])
+    if action == "open" and Path(hits[0]).suffix.lower() in _RUNNABLE:
+        _open(hits[0], background, select=True)
+        return f"{hits[0]} is a program or script, so I'm showing it in its folder instead of running it."
     if action == "open":
         launch(lambda: open_path(hits[0]), background); return f"Opened {hits[0]}."
     _open(hits[0], background, select=True)

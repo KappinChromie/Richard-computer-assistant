@@ -2,6 +2,43 @@
 
 All notable changes to Richard. The newest version is at the top.
 
+## [1.7.0] - 2026-12-26
+
+A big round of fixes after checking the whole of Richard.
+
+### Fixed: waking up when you weren't talking to him
+- Richard now listens a second time (on your computer) to check he really heard his name before he reacts.
+- If what he hears doesn't sound meant for him, he usually stays quiet instead of answering.
+- **Stop him silently:** Ctrl+Alt+Backspace (Windows), a click on the buddy while he talks, the new **Stop** button, or **Stop talking** in the tray menu.
+
+### Fixed: safety
+- When using apps for you, Richard himself now asks before every button that sends, posts or deletes, naming the button and the window. One "yes" can't be used for anything else.
+- He never presses buy or pay buttons, never types into password boxes, and never types into terminals, the Run box, Start menu search or the registry editor.
+- He only opens normal web addresses, and shows downloaded programs and scripts in their folder instead of running them.
+- Updates are only installed when their checksum matches.
+- What you dictate, copy or note down is no longer written to the log. Log lines now have a date.
+- The Spotify login page ignores requests that aren't part of your login.
+
+### Fixed: things that stopped working silently
+- **Microphone:** if it's unplugged or stops sending sound, Richard reconnects by himself.
+- **An unexpected error** no longer stops Richard from listening, freezes the buddy, or freezes the window.
+- **Reminders** are kept until they've really been spoken. **Alarms** ring for up to 5 minutes, until you say "stop".
+- **Saved data:** a damaged file is recovered from its previous version instead of being wiped.
+
+### Fixed: doing the wrong thing
+- **Routines** only run on their own phrase ("gaming mode off" no longer runs "gaming mode on"), and deleting one never removes another.
+- **"Forget..."** removes one matching memory, or asks which one you mean.
+- **"Pause"** no longer opens Spotify when it's closed.
+- Finding files by name is fast again on Windows (it silently used the slow way).
+- When your free AI services are busy, Richard says so instead of "no AI keys yet". A failed request no longer confuses the next one.
+- He no longer mistakes questions like "how is necessary spelled" for corrections to remember.
+- An update you skipped stays skipped. "10 minute timer" is no longer called "10 minute timer timer".
+- **Linux:** hide and seek starts, the mouse wheel works in Settings, an empty clipboard isn't an error, and helper programs are cleaned up.
+
+### Changed
+- **Lighter:** changing the wake word no longer loads a second speech model, and the buddy keeps fewer pictures in memory.
+- **Faster, and kinder to free AI limits:** each request sends only the skills it needs.
+
 ## [1.6.1] - 2026-12-03
 
 ### Fixed

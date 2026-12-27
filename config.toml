@@ -8,6 +8,7 @@ word = "richard"            # must be a normal English word (Vosk vocabulary)
 min_confidence = 0.75       # 0-1. Raise if he triggers by accident, lower if he ignores you
 model_path = "models/vosk-model-small-en-us-0.15"
 chime = true                # short beep when he hears his name
+double_check = true         # listen a second time (offline) before waking: far fewer accidental wake-ups
 
 [audio]
 input_device = ""           # "" = Windows default mic. Run `run.bat --devices` to list
@@ -21,6 +22,7 @@ min_level = 250             # absolute floor for that threshold
 [conversation]
 followup_seconds = 2.5      # keep listening this long after he answers (no "Richard" needed). 0 = off
 stop_to_interrupt = true    # say "stop" while he's talking to cut him off
+stop_hotkey = "ctrl+alt+backspace"   # Windows: press this anywhere to stop him silently ("" = off)
 
 [info]
 temperature_unit = "fahrenheit"   # or "celsius"
@@ -63,7 +65,7 @@ temperature = 0.3
 timeout = 15                # seconds to wait for a provider before trying the next one
 
 # Providers are tried top to bottom. If one is rate-limited or down, the next one is used.
-# Providers whose key is missing from .env are skipped automatically.
+# Providers without a key (Settings > API keys) are skipped automatically.
 # Model names change over time - `run.bat --check` lists what each provider currently offers.
 
 [[llm.providers]]

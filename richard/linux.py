@@ -59,10 +59,33 @@ def single_instance() -> bool:
         return False
 
 
+def stop_process(p):
+    """Stop a helper program we started, and clean up after it (no zombie left behind)."""
+    if p is None:
+        return
+    try:
+        p.terminate()
+        try:
+            p.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for f in (p.stdout, p.stderr, p.stdin):
+        if f:
+            f.close()
+
+
 # ------------------------------------------------------------------ clipboard + typing
 def clipboard_get() -> str:
     if wayland() and has("wl-paste"):
-        return run(["wl-paste", "--no-newline"])
+        try:
+            return run(["wl-paste", "--no-newline"])
+        except RuntimeError as e:
+            if "nothing is copied" in str(e).lower() or "no suitable type" in str(e).lower():
+                return ""                                  # empty, or a picture: no text
+            raise
     if has("xclip"):
         return run(["xclip", "-selection", "clipboard", "-o"])
     if has("xsel"):
@@ -131,13 +154,15 @@ def _hyprland_paste(text: str):
     import time
 
     from . import desktop_linux
+    h = desktop_linux.desk().helper
+    if not hasattr(h, "_ask"):
+        raise RuntimeError("can't reach Hyprland to paste (install wtype for typing)")
     try:
         old = clipboard_get()
     except Exception:  # noqa: BLE001
         old = None
     clipboard_set(text)
     time.sleep(0.15)
-    h = desktop_linux.desk().helper
     active = {}
     try:
         active = json.loads(h._ask("j/activewindow") or "{}")
@@ -241,9 +266,14 @@ def volume_get() -> tuple[int, bool]:
     if has("wpctl"):
         s = run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
         m = re.search(r"([\d.]+)", s)
+        if not m:
+            raise RuntimeError("no speakers or headphones found")
         return round(float(m.group(1)) * 100), "MUTED" in s
     s = run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
-    vol = int(re.search(r"(\d+)%", s).group(1))
+    m = re.search(r"(\d+)%", s)
+    if not m:
+        raise RuntimeError("no speakers or headphones found")
+    vol = int(m.group(1))
     mute = "yes" in run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).lower()
     return vol, mute
 

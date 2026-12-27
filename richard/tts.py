@@ -73,15 +73,21 @@ class TTS:
             self._stop.set()
 
     def chime(self):
-        speaking.set()
-        try:
-            if paths.IS_WINDOWS:
-                winsound.PlaySound(self._chime, winsound.SND_MEMORY)
-            else:
-                self._play_pcm_file(self._chime)
-        finally:
-            time.sleep(0.05)
-            speaking.clear()
+        with self.lock:                                 # never in the middle of a sentence
+            speaking.set()
+            try:
+                self._play_chime()
+            except Exception as e:  # noqa: BLE001 - a missing beep mustn't stop anything
+                log.warning("couldn't play the chime: %s", e)
+            finally:
+                time.sleep(0.05)
+                speaking.clear()
+
+    def _play_chime(self):
+        if paths.IS_WINDOWS:
+            winsound.PlaySound(self._chime, winsound.SND_MEMORY)
+        else:
+            self._play_pcm_file(self._chime)
 
     def say(self, text: str) -> bool:
         """Speak text. Returns False if interrupted."""
@@ -99,7 +105,10 @@ class TTS:
                         return not self._stop.is_set()
                     except Exception as e:  # noqa: BLE001
                         log.warning("Edge TTS failed (%s), using offline voice", e)
-                self._offline(text)
+                try:
+                    self._offline(text)
+                except Exception:  # noqa: BLE001 - the reply is still shown in the window
+                    log.exception("the offline voice failed too")
                 return not self._stop.is_set()
             finally:
                 time.sleep(0.25)        # let the room echo die down
@@ -187,7 +196,8 @@ class TTS:
         p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         while p.poll() is None:
             if self._stop.is_set():
-                p.terminate()
+                from .linux import stop_process
+                stop_process(p)
                 break
             time.sleep(0.05)
 

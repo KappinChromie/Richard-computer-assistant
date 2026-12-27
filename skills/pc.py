@@ -73,13 +73,13 @@ def _grab(all_screens=True):
     from PIL import Image, ImageGrab
     if IS_WINDOWS:
         return ImageGrab.grab(all_screens=all_screens)
-    path = os.path.join(tempfile.gettempdir(), "richard-shot.png")
-    if not linux.screenshot(path):
-        raise RuntimeError("couldn't take a screenshot (on Wayland: install grim, or xdg-desktop-portal for your desktop)")
-    img = Image.open(path)
-    img.load()
-    os.remove(path)
-    return img
+    with tempfile.TemporaryDirectory(prefix="richard-") as folder:        # private, removed whatever happens
+        path = os.path.join(folder, "shot.png")
+        if not linux.screenshot(path):
+            raise RuntimeError("couldn't take a screenshot (on Wayland: install grim, or xdg-desktop-portal for your desktop)")
+        with Image.open(path) as img:
+            img.load()
+            return img.copy()
 
 
 _CAN_SHOOT = IS_WINDOWS or not linux.wayland() or any(

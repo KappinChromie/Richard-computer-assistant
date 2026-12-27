@@ -21,9 +21,11 @@ Behaviour:
   dblclick  you double-click (e.g. open a file): leans in curiously with "?" and nods
   tricks    on request: flip, jump, spin, dance, wave, bow
 """
+import logging
 import math
 import random
 import time
+from collections import OrderedDict
 from dataclasses import replace
 
 import threading
@@ -34,6 +36,7 @@ from .sprites import SH, SW, Pose, draw, to_screen
 
 KEY_HEX, KEY_RGB = overlay.KEY_HEX, overlay.KEY_RGB
 FPS = 30
+MAX_FRAMES = 400            # pictures kept ready: about 40 MB at most
 SLEEP_AFTER = 45            # seconds of mouse stillness before he dozes off
 REACT_COOLDOWN = 2.0        # seconds between click reactions
 
@@ -121,7 +124,7 @@ class Pet:
         self.win.bind("<ButtonPress-1>", self._on_press)
         self.win.bind("<B1-Motion>", self._on_drag)
         self.win.bind("<ButtonRelease-1>", self._on_release)
-        self.cache: dict = {}
+        self.cache: OrderedDict = OrderedDict()              # recent pictures of him (at most MAX_FRAMES)
         self.shown_key = None
         self.visible = False
         self.hover = False
@@ -149,12 +152,19 @@ class Pet:
     # ---------------------------------------------------------------- frames
     def _frame(self, pose: Pose, left: bool):
         """(PhotoImage, the PIL image behind it) for this pose, cached."""
-        from PIL import ImageTk
         key = (pose, left, self.px)
-        if key not in self.cache:
-            img = to_screen(draw(pose), self.px, KEY_RGB, left)
-            self.cache[key] = (ImageTk.PhotoImage(img), img)
+        if key in self.cache:
+            self.cache.move_to_end(key)
+        else:
+            self.cache[key] = self._draw_frame(pose, left)
+            if len(self.cache) > MAX_FRAMES:                 # drop the one not used for longest
+                self.cache.popitem(last=False)
         return self.cache[key]
+
+    def _draw_frame(self, pose: Pose, left: bool):
+        from PIL import ImageTk
+        img = to_screen(draw(pose), self.px, KEY_RGB, left)
+        return ImageTk.PhotoImage(img), img
 
     def _show_pose(self, pose: Pose, left: bool):
         key = (pose, left, self.px)
@@ -223,6 +233,8 @@ class Pet:
             self.runner.start()                                         # drop onto a surface, then go
         self._withdrawn = False
         overlay.show(self.win)          # his own pixels take the mouse, so you can hover/drag him
+        if getattr(self, "_after", None):
+            self.root.after_cancel(self._after)              # hidden and shown quickly: only one loop
         self._tick()
 
     def hide(self):
@@ -253,6 +265,9 @@ class Pet:
         self.hover = on
 
     def _on_press(self, e):
+        if speaking.is_set():                              # clicking him while he talks: quiet, please
+            from .hush import hush
+            hush()
         if self.ghost:
             return
         if self.game is not None and hasattr(self.game, "on_pet_click") and self.game.on_pet_click():
@@ -521,8 +536,25 @@ class Pet:
         return P(eyes="closed" if self._blink(now) else "open", dy=1 if (now % 1.6) < 0.8 else 0)
 
     def _tick(self):
+        """One animation frame, then schedule the next. An error skips a frame, never freezes him."""
+        self._after = None
         if not self.visible:
             return
+        try:
+            self._frame_step()
+        except Exception:  # noqa: BLE001
+            now = time.monotonic()
+            if now - getattr(self, "_error_at", -60.0) > 30:
+                self._error_at = now
+                logging.getLogger("richard.pet").exception("animation problem - carrying on")
+            try:                                             # back to something simple and safe
+                self.state = "parkour" if self.parkour_active() else "idle"
+                self.runner.fall_from_here() if self.parkour_active() else self.runner.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        self._after = self.root.after(int(1000 / FPS), self._tick)
+
+    def _frame_step(self):
         now = time.monotonic()
         px, py = overlay.pointer(self.root)
         if now - self._on_top_at > 1.0:                      # Linux: stay above newly focused apps
@@ -623,7 +655,6 @@ class Pet:
             if self._withdrawn:
                 self.win.deiconify()
                 self._withdrawn = False
-        self.root.after(int(1000 / FPS), self._tick)
 
     def _walk_cuts_anim(self, px, py) -> bool:
         """Follow mode: walking may interrupt idle animations (not tricks or reactions)."""

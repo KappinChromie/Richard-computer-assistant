@@ -163,13 +163,15 @@ class MusicWatcher(threading.Thread):
 
     def _run_linux(self):
         import select
+
+        from .linux import stop_process
         proc, looked, quiet_since = None, 0.0, None
         mpris_beat = False                                  # no level meter: dance to a steady beat instead
         while True:
             if not self.active.is_set():
                 self.playing = False
                 if proc:
-                    proc.kill()
+                    stop_process(proc)
                     proc = None
                 self.active.wait()
             now = time.monotonic()
@@ -190,12 +192,12 @@ class MusicWatcher(threading.Thread):
                 self._feed(0.0, time.monotonic())
                 quiet_since = quiet_since or now
                 if now - quiet_since > 6:                  # stream may have moved: look for it again
-                    proc.kill()
+                    stop_process(proc)
                     proc = None
                 continue
             data = proc.stdout.read1(CHUNK)
             if not data:                                   # Spotify's stream ended (closed)
-                proc.kill()
+                stop_process(proc)
                 proc = None
                 self._feed(0.0, time.monotonic())
                 continue

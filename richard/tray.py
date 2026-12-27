@@ -1,5 +1,4 @@
 """System-tray icon: pause/resume listening, settings, folders, quit."""
-import os
 import threading
 
 from . import paths
@@ -16,6 +15,8 @@ class Tray:
         import pystray
         self.controls = controls
         items = [pystray.MenuItem("Listening", self._toggle, checked=lambda _: not controls.paused.is_set(), default=True)]
+        from .hush import hush
+        items.append(pystray.MenuItem("Stop talking", lambda: hush()))
         if open_settings:
             items.append(pystray.MenuItem("Settings", lambda: open_settings()))
         items += [

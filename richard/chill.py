@@ -44,7 +44,6 @@ class Chill:
         self.state = "settle"            # settle | hangout | finding | to_bed | bed_in | asleep | waking
         self.t = time.monotonic()
         self.sleep_at = self.t + pet.chill_sleep_after * random.uniform(0.8, 1.2)
-        self.result = None
 
     def interrupt(self):
         """Picked up / disturbed: the bed (if any) poofs away and he starts over."""
@@ -63,11 +62,13 @@ class Chill:
             if now >= self.sleep_at and r.state == "rest":
                 self.state = "finding"
                 k, px, near = pet.px / 3, pet.px, (pet.x, pet.y)
-                r.planner.request(lambda: ("bed", find_bed_spot(k, px, near, pet.see_inside)))
+                r.planner.request(lambda: ("bed", find_bed_spot(k, px, near, pet.see_inside)), "bed")
             return None
         if self.state == "finding":
-            res = r.planner.take()
+            res = r.planner.take("bed")
             if res is None:
+                if not r.planner.waiting("bed"):             # he was moved meanwhile: look again later
+                    self.state, self.sleep_at = "hangout", now + 5
                 return None
             spot = res[1] if isinstance(res, tuple) and res and res[0] == "bed" else None
             if spot is None:                                 # nowhere with room right now: try later

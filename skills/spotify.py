@@ -1,6 +1,6 @@
 """Spotify control through the official Web API (needs Premium + one-time login).
 
-Setup: SPOTIFY_CLIENT_ID in .env, then  run.bat --spotify-login
+Setup: Settings > API keys > Spotify (Client ID, then Connect Spotify).
 """
 import difflib
 import random
@@ -12,8 +12,8 @@ from richard.tools import tool
 BG = Annotated[bool, "True if the user said 'in the background' / 'minimized' / 'don't show it' - "
                      "if Spotify has to be opened, it opens minimized without covering their screen"]
 
-NOT_CONNECTED = ("Spotify isn't connected yet. Tell the user to run run.bat --spotify-login "
-                 "(and add SPOTIFY_CLIENT_ID to .env first if they haven't).")
+NOT_CONNECTED = ("Spotify isn't connected yet. Tell the user to open Settings, API keys, Spotify: "
+                 "add their Client ID if they haven't, then press Connect Spotify. It needs Spotify Premium.")
 
 
 def _run(fn):
@@ -108,7 +108,12 @@ def spotify_control(action: Literal["pause", "resume", "next", "previous", "rest
                     background: BG = False) -> str:
     """Control Spotify playback: pause, resume, skip, go back, shuffle, repeat."""
     def go():
-        dev = sp.device_id(background=background)
+        if action == "resume":
+            dev = sp.device_id(background=background)          # may open Spotify: you want music
+        else:                                                   # never open Spotify just to pause or skip
+            dev = ((sp.current() or {}).get("device") or {}).get("id")
+            if not dev:
+                return "Spotify isn't playing anything right now."
         q = f"?device_id={dev}"
         if action in ("pause", "resume"):
             try:
@@ -151,7 +156,7 @@ def spotify_volume(percent: Annotated[int, "Set Spotify's own volume to this (0-
             dev = cur.get("device") or {}
         if dev and dev.get("supports_volume") is False:
             return f"Spotify can't change the volume on {dev.get('name', 'that device')}."
-        now = dev.get("volume_percent", 50) or 0
+        now = 50 if dev.get("volume_percent") is None else dev["volume_percent"]
         target = percent if percent >= 0 else now + change
         target = max(0, min(100, int(target)))
         sp.api("PUT", f"/me/player/volume?volume_percent={target}")

@@ -2,6 +2,7 @@
 import difflib
 import json
 import os
+import re
 import subprocess
 import webbrowser
 from datetime import datetime
@@ -80,6 +81,9 @@ def open_app(name: Annotated[str, "Name of the application, e.g. 'spotify', 'dis
         launch(lambda: subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"]), background,
                _exe_hints(app_id, app_name, name))
         return f"Opened {app_name}{where}."
+    if re.search(r"[\\/:]", name) or name.strip().startswith("."):
+        # only app names: a path or link here could run anything (and may come from text on a web page)
+        return f"Couldn't find an app called {name}. (I open apps by name, not by file path or link.)"
     # not an installed app: maybe a Steam game, or (Linux) a Windows program under Wine
     from richard import steam
     game = steam.find(name)
@@ -206,8 +210,11 @@ def _open_url(url: str, background: bool):
 @tool
 def open_website(url: Annotated[str, "Website address, e.g. 'youtube.com'"], background: BG = False) -> str:
     """Open a website in the default browser."""
-    if "://" not in url:
+    url = url.strip()
+    if "://" not in url and not re.match(r"[a-zA-Z][\w+.-]*:(?!\d)", url):       # "youtube.com", "localhost:8080"
         url = "https://" + url
+    if not re.match(r"https?://[^/\s]", url, re.I):
+        return f"I only open web pages (http or https), so I didn't open {url}."
     _open_url(url, background)
     return f"Opened {url}{' in the background' if background else ''}."
 

@@ -44,20 +44,25 @@ GROUPS = {
                      "course whack treasure hunt hide and seek done playing challenge character buddy"),
 }
 
+# words from the lists above that are too common to mean anything on their own ("what time is it" isn't
+# about volume). The phrases they came from are in _PHRASES.
+_NOISE = set("it my me up down off on in to do not take turn open this what's a seek done play game games display "
+             "light mode night show go hide".split())
 _WORD = re.compile(r"[a-z0-9']+")
 
 
 def _matches(text: str, keywords: str) -> bool:
     words = set(_WORD.findall(text))
-    return any(kw in words for kw in keywords.split(" "))
+    return any(kw in words for kw in keywords.split() if kw not in _NOISE)
 
 
 def pick(text: str, recent_tools: list[str], known_groups: set[str], group_of) -> set[str]:
     """Groups to send for this request."""
-    t = " " + text.lower() + " "
+    t = text.lower()
+    plain = " " + " ".join(_WORD.findall(t)) + " "               # without punctuation: "wake me, please"
     chosen = set(CORE)
     for g, (_, kws) in GROUPS.items():
-        if _matches(t, kws) or any(f" {p} " in t for p in _PHRASES.get(g, ())):
+        if _matches(t, kws) or any(f" {p} " in plain for p in _PHRASES.get(g, ())):
             chosen.add(g)
     for name in recent_tools:                                  # follow-ups keep their skills
         g = group_of(name)
@@ -69,12 +74,17 @@ def pick(text: str, recent_tools: list[str], known_groups: set[str], group_of) -
 
 # multi-word phrases that are clearer than single words
 _PHRASES = {
+    "files": ("open my", "open the folder"),
     "media": ("turn it up", "turn it down", "turn up", "turn down"),
+    "spotify": ("play my", "play some", "play the", "what's playing", "what song"),
+    "reminders": ("wake me",),
     "pc": ("dark mode", "light mode", "night light", "do not disturb", "what's using"),
-    "richard_self": ("show yourself", "follow me", "chill out", "done playing", "hide and seek", "take off"),
+    "richard_self": ("show yourself", "hide yourself", "go away", "follow me", "chill out", "done playing", "hide and seek",
+                     "take off", "take it off", "play a game", "play tag", "play catch", "play hide", "let's play",
+                     "stop playing", "stop the game", "quit the game", "you can hide", "come here", "come back"),
     "memory": ("shopping list", "to do"),
     "routines": ("when i say", "whenever i say", "if i say", "when i tell you", "my routines"),
-    "app_control": ("in the app", "in chrome", "in spotify", "turn on", "turn off", "and then", "and send",
+    "app_control": ("sign in", "log in", "in the app", "in chrome", "in spotify", "turn on", "turn off", "and then", "and send",
                     "and write", "and type"),
 }
 

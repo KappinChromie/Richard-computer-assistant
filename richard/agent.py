@@ -32,11 +32,26 @@ If the user says to do something "in the background" (or minimized, quietly, wit
 The current local date and time is {now}."""
 
 
+# tools whose arguments or results are the user's own text (clipboard, dictation, notes)
+PRIVATE = {"read_clipboard", "copy_to_clipboard", "type_text", "take_note", "read_notes", "control_app"}
+
 CORRECTION = re.compile(
-    r"\b(you misunderstood|you misheard|you got it wrong|you heard (me )?wrong|that'?s not (right|correct|what i "
+    r"^(?!\s*(how|what|who|where|why|which|is|are|do|does|did|can|could|tell|ask|text|message)\b)"     # not a question or errand
+    r".*(\b(you misunderstood|you misheard|you got it wrong|you heard (me )?wrong|that'?s not (right|correct|what i "
     r"(said|meant|asked))|that'?s (wrong|incorrect)|not what i (meant|said|asked)|wrong (one|song|playlist|app|"
-    r"person|thing|game)|no,? i (said|meant)|i meant|i said|when i say|it'?s spelled|spelled|you keep getting)\b",
-    re.I)
+    r"person|thing|game)|when i say|(it'?s|is) spelled|you keep getting)\b|^\W*((no|nope|nah)\W+)?i (said|meant)\b)",
+    re.I | re.S)
+
+
+# Added to what was heard (not stored): the microphone also catches the user talking to other people.
+HEARD_NOTE = """
+
+[Heard through an open microphone. First decide who it was said to. If it's a remark to another person, part of
+someone else's conversation, or a fragment that isn't a request, use no tools, save nothing and reply only: [ignore]
+Not for you, for example: "dude, just restart the router", "he was stuck there all day", "no, the other one",
+"wait what did he say", "it's really loud in here". Don't ask what they mean.
+For you: questions, commands (even short or misheard ones), greetings, small talk with you, and answers or
+corrections to what you just said.]"""
 
 
 def _more_skills_schema(missing: dict[str, str]) -> dict:
@@ -72,6 +87,7 @@ class Agent:
     def __init__(self, cfg, llm: LLM, name: str = "Richard"):
         self.llm = llm
         self.name = name
+        self.by_voice = True                    # typed requests are always meant for him
         self.max_rounds = cfg.get("max_tool_rounds", 5)
         self.idle_reset = cfg.get("history_minutes", 5) * 60
         self.keep = cfg.get("remember_exchanges", 8)
@@ -112,8 +128,9 @@ class Agent:
             text += ("\n\n(The user is correcting you or clarifying what they mean: do what they meant, and "
                      "save the clarification with learn_about_user so you get it right next time.)")
         prev_user = next((m["content"] for m in reversed(self.history) if m["role"] == "user"), "")
-        self.history.append({"role": "user", "content": text})
         self._trim()
+        start = len(self.history)
+        self.history.append({"role": "user", "content": text})
 
         # Only send the skills this request needs (fewer tokens = faster replies).
         known = tools.all_groups()
@@ -127,15 +144,27 @@ class Agent:
             missing = router.describe_missing(groups, known)
             schemas = tools.schemas(groups) + ([_more_skills_schema(missing)] if missing else [])
             try:
-                msg = self.llm.chat([{"role": "system", "content": self._system()}] + self.history, schemas)
+                history = list(self.history)
+                if self.by_voice and not routine:
+                    history[start] = {**history[start], "content": history[start]["content"] + HEARD_NOTE}
+                msg = self.llm.chat([{"role": "system", "content": self._system()}] + history, schemas)
             except AllProvidersFailed as e:
                 log.error("LLM failed: %s", e)
-                return "Sorry, I can't reach any of my AI providers right now."
+                del self.history[start:]                    # half a conversation confuses the next request
+                if "no AI keys" in str(e):
+                    return "I need an AI key before I can answer. Open Settings and add one under API keys."
+                if "busy" in str(e) or "429" in str(e):
+                    return "My free AI services are all busy. Try again in about a minute."
+                return "Sorry, I can't reach any of my AI services right now. Check your internet connection."
 
             calls = msg.get("tool_calls") or []
             clean = {"role": "assistant", "content": msg.get("content") or ""}
             if calls:
                 clean["tool_calls"] = calls
+            if not calls and re.match(r"\W*ignore\W", clean["content"] + " ", re.I) and "[" in clean["content"]:
+                log.info("that wasn't meant for me - staying quiet")
+                del self.history[start:]                         # overheard talk isn't kept
+                return ""
             if not calls:
                 clean["content"] = _dedupe(clean["content"]) or "Done."
                 self.history.append(clean)
@@ -162,7 +191,10 @@ class Agent:
                 else:
                     result = tools.call(name, args)
                     prev_call = (name, _norm(args), result[:200])
-                log.info("tool %s(%s) -> %s", name, args, result[:200])
+                if name in PRIVATE:                          # people paste this log into bug reports
+                    log.info("tool %s (contents not logged: private)", name)
+                else:
+                    log.info("tool %s(%s) -> %s", name, args, result[:200])
                 self.history.append({"role": "tool", "tool_call_id": call.get("id", ""),
                                      "name": name, "content": result})
         # Out of tool rounds: make it answer with what it has.

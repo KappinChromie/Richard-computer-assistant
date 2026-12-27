@@ -6,14 +6,17 @@ How Richard works inside, how to run it from source, add skills, build and relea
 > **License note:** these are the maintainer's notes. Richard's [license](../LICENSE) (PolyForm Strict 1.0.0)
 > allows personal, non-commercial use as provided, but not changed versions, new works based on Richard, or
 > sharing copies. For any other use, including commercial use, email kappinchromie@gmail.com.
+> (A commercial customer also needs a different voice: the default one uses Microsoft Edge's read-aloud service,
+> which isn't licensed for that. The offline voice is fine.)
 
 ## Running from source
 
 ```
 py -3.13 -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install -r requirements-dev.txt -c constraints.txt
+.venv\Scripts\python tools\get_model.py
 ```
-Unzip [vosk-model-small-en-us-0.15](https://alphacephei.com/vosk/models) into `models/`, then `run.bat`.
+Then `run.bat`. (`get_model.py` downloads the offline speech model into `models/` and checks it.)
 Keys: use Settings, or a `.env` file in the project folder (`KEY=value` lines; imported into the
 key vault once, and still used to fill any key that isn't saved in Settings).
 
@@ -26,6 +29,17 @@ key vault once, and still used to fill any key that isn't saved in Settings).
 | API keys | Windows Credential Manager / Linux keyring (`richard/keys.py`) |
 | Memory, notes, lists, reminders, logs | `%APPDATA%\Richard\data` (Linux: `~/.local/share/richard`) |
 | Override all of the above | set `RICHARD_HOME` to a folder |
+
+## Tests
+
+```
+.venv\Scripts\python -m pytest tests
+```
+They use a throwaway home folder, no real keys, no network, and open nothing. GitHub runs them on Windows
+and Linux for every push, and a release isn't built unless they pass. Fixing a bug? Write the failing test first.
+
+`constraints.txt` holds the exact library versions used for tests and releases; the speech model and
+appimagetool are checked against a fixed SHA-256.
 
 ## Building and releasing
 
@@ -44,18 +58,22 @@ Local test build: `.venv\Scripts\pyinstaller richard.spec --noconfirm`, then `di
 mic ──► loudness gate ──► Vosk (offline, only listens for "Richard")
                                    │ heard his name
                                    ▼
+          second offline listen: was it really "Richard"? (if not: ignored, nothing is sent)
+                                   ▼
                      record until you pause
                                    ▼
    speech-to-text: Groq Whisper → Cloudflare Whisper → Gemini → offline Vosk
                                    ▼
-  AI brain with tools: NVIDIA → Groq → Google → xKiro → OpenRouter → Cloudflare
+  AI brain with tools: Groq → NVIDIA → Google → xKiro → OpenRouter → Cloudflare
                        (falls through on rate limits, timeouts or outages)
                                    ▼
         reply spoken by Edge neural voice (offline Windows voice as fallback)
-        ...then listens ~6 s for a follow-up, no "Richard" needed
+        ...then listens ~2.5 s for a follow-up, no "Richard" needed
 ```
 
-When nobody is talking, Richard uses about 0.03% CPU and about 185 MB of RAM. Only the wake word runs locally.
+Only the wake word runs locally. The speech model is loaded once and shared (`richard/speech_model.py`).
+The speech library reserves anywhere from 400 MB to over 1 GB of address space, different on every start; that isn't RAM in use
+(about 170-190 MB).
 
 ## Starting and stopping
 
@@ -73,15 +91,15 @@ When nobody is talking, Richard uses about 0.03% CPU and about 185 MB of RAM. On
 | `run.bat --install-shortcuts` / `--remove-shortcuts` | Desktop and Start Menu shortcuts |
 | `run.bat --install-startup` / `--remove-startup` | Start with Windows |
 
-**Spotify setup (done once):** create an app at developer.spotify.com/dashboard with the redirect URI `http://127.0.0.1:8888/callback` and the Web API enabled. Put its Client ID in `.env` as `SPOTIFY_CLIENT_ID`, then run `run.bat --spotify-login` and approve. It needs Premium for playback control. If Spotify ever says the login expired, run `--spotify-login` again.
+**Spotify setup (done once):** create an app at developer.spotify.com/dashboard with the redirect URI `http://127.0.0.1:8888/callback` and the Web API enabled. Put its Client ID in **Settings → API keys → Spotify**, then press **Connect Spotify** and approve. It needs Premium for playback control. If Spotify ever says the login expired, press Connect Spotify again.
 
-Settings live in `config.toml`, and his memory files live in `data/`. The log is at `data/richard.log`.
+For where settings, memory files and the log live, see [Where things live](#where-things-live). Each data file keeps its previous version next to it (`.json.bak`), and a damaged file is set aside as `.damaged-…` instead of being overwritten.
 
 ## Talking to him
 
 - Say "Richard", wait for the beep, and talk. Or say it all at once: "Richard, open Spotify".
-- After he answers, just keep talking for about 6 seconds to follow up.
-- Say **"stop"** (or "Richard, stop") to cut him off mid-sentence.
+- After he answers, just keep talking within about 2.5 seconds to follow up.
+- Say **"stop"** (or "Richard, stop") to cut him off mid-sentence, or do it silently: `Ctrl+Alt+Backspace` (Windows), the Stop button, the tray icon, or a click on the buddy (`richard/hush.py`).
 - He remembers your last 8 exchanges, even across restarts, plus any facts you tell him to remember.
 
 **"In the background":** add it (or "minimized", or "don't show it") to anything that opens something, and it opens without covering your screen. That covers apps, websites, searches, folders, files, and Spotify when it has to start up. For example: "Richard, play lofi on Spotify in the background". Richard minimizes the window the moment it appears and hands focus straight back to whatever you were in, like your game. One quirk: for about 10 seconds afterwards, if that same app grabs focus again, it gets minimized again.

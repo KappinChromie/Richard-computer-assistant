@@ -328,19 +328,24 @@ def _xrandr_monitors() -> list[tuple[int, int, int, int, str]]:
     return out
 
 
-_exe_cache: dict[int, str] = {}
+_exe_cache: dict[int, tuple[float, str]] = {}      # pid -> (when looked up, program name)
 
 
 def _exe(pid) -> str:
     if not pid:
         return ""
-    if pid not in _exe_cache:
+    now = time.monotonic()
+    at, name = _exe_cache.get(pid, (None, ""))
+    if at is None or now - at > 60:                  # process numbers get reused: look again now and then
         try:
             import psutil
-            _exe_cache[pid] = psutil.Process(pid).name().lower()
+            name = psutil.Process(pid).name().lower()
         except Exception:  # noqa: BLE001
-            _exe_cache[pid] = ""
-    return _exe_cache[pid]
+            name = ""
+        if len(_exe_cache) > 500:
+            _exe_cache.clear()
+        _exe_cache[pid] = (now, name)
+    return name
 
 
 # ======================================================================= Wayland helpers
@@ -387,11 +392,18 @@ class _Gnome(_Helper):
             try:
                 reply = self.conn.send_and_get_reply(new_method_call(addr, method, sig, body), timeout=0.5)
             except Exception:
-                self.conn = None
+                self.disconnect()
                 raise
             if reply.header.message_type == MessageType.error:
                 raise RuntimeError(f"{method}: {reply.body}")
             return reply.body
+
+    def disconnect(self):
+        conn, self.conn = self.conn, None
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001 - it was already gone
+            pass
 
     def ready(self) -> bool:
         if time.monotonic() - self._ok_at < 5:
@@ -419,8 +431,12 @@ class _Gnome(_Helper):
 
 def gnome_extension_state() -> str:
     """'running' | 'installed' (needs a log out/in, or enabling) | 'missing'."""
-    if _Gnome().ready():
-        return "running"
+    probe = _Gnome()
+    try:
+        if probe.ready():
+            return "running"
+    finally:
+        probe.disconnect()
     base = os.path.expanduser(f"~/.local/share/gnome-shell/extensions/{GNOME_UUID}")
     return "installed" if os.path.isdir(base) else "missing"
 
@@ -535,6 +551,7 @@ class _KWin(_Helper):
                     break
             if not ran:
                 conn.send_and_get_reply(new_method_call(scripting, "start"))
+            conn.close()                                           # KWin keeps the script running
             log.info("KWin helper script loaded")
         except Exception as e:  # noqa: BLE001
             log.warning("KWin helper: couldn't load the script: %s", e)
@@ -663,19 +680,25 @@ class _Hypr(_Helper):
 class _Sway(_Helper):
     name = "Sway"
 
+    @staticmethod
+    def _read(s, n: int) -> bytes:
+        data = b""
+        while len(data) < n:
+            chunk = s.recv(n - len(data))
+            if not chunk:
+                raise ConnectionError("Sway closed the connection")
+            data += chunk
+        return data
+
     def _ask(self, kind: int, payload: str = ""):
         body = payload.encode()
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(1)
             s.connect(os.environ["SWAYSOCK"])
             s.sendall(b"i3-ipc" + struct.pack("=II", len(body), kind) + body)
-            head = b""
-            while len(head) < 14:
-                head += s.recv(14 - len(head))
+            head = self._read(s, 14)
             n, _ = struct.unpack("=II", head[6:14])
-            data = b""
-            while len(data) < n:
-                data += s.recv(n - len(data))
+            data = self._read(s, n)
         return json.loads(data)
 
     def ready(self) -> bool:

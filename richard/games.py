@@ -188,7 +188,6 @@ class ParkourChallenge:
         self.state = "setup"
         self.got = 0                                        # flags really collected
         self.timer = None
-        self.result = None
         mon = _monitor_at(pet.x, pet.y - 10)
         cx, cy = (mon.l + mon.r) / 2, (mon.t + mon.work_b) / 2
         px = pet.px

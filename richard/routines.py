@@ -32,37 +32,50 @@ def all_routines() -> list[dict]:
 def save(trigger: str, actions: str) -> tuple[bool, dict]:
     """Add or replace a routine. Returns (replaced_an_old_one, routine)."""
     trigger, actions = " ".join(trigger.strip().strip("\"'").split()), actions.strip()
-    items = all_routines()
     key = _norm(trigger)
-    replaced = any(_norm(r["trigger"]) == key for r in items)
-    items = [r for r in items if _norm(r["trigger"]) != key]
     routine = {"trigger": trigger, "actions": actions, "added": datetime.now().isoformat(timespec="minutes")}
-    items.append(routine)
-    storage.save(KEY, items)
+    replaced = any(_norm(r["trigger"]) == key for r in all_routines())
+    storage.update(KEY, [], lambda items: [r for r in items if _norm(r["trigger"]) != key] + [routine])
     return replaced, routine
 
 
 def delete(trigger: str) -> dict | None:
-    items = all_routines()
-    hit = find(trigger, cutoff=0.6)
+    """Delete the routine with this phrase. Only a real match: never a "closest" one."""
+    hit = find(re.sub(r"\b(my|the|routine|shortcut|command)\b", " ", trigger, flags=re.I)) or find(trigger)
     if hit is None:
         return None
-    storage.save(KEY, [r for r in items if r["trigger"] != hit["trigger"]])
+    storage.update(KEY, [], lambda items: [r for r in items if r["trigger"] != hit["trigger"]])
     return hit
 
 
-def find(text: str, name: str = "richard", cutoff: float = 0.88) -> dict | None:
+def _same_word(a: str, b: str) -> bool:
+    """The same word, give or take a speech-recognition slip. Never opposites or numbers:
+    "on"/"off", "1"/"2", "lock"/"unlock", "connect"/"disconnect" are different words."""
+    if a == b:
+        return True
+    if len(a) < 4 or len(b) < 4 or any(c.isdigit() for c in a + b):
+        return False
+    long, short = (a, b) if len(a) > len(b) else (b, a)
+    if long.endswith(short) and long[: len(long) - len(short)] in ("un", "dis", "de", "re", "in", "im", "non"):
+        return False
+    return difflib.SequenceMatcher(None, a, b).ratio() > 0.85
+
+
+def _same_phrase(said: str, trig: str) -> bool:
+    if said.replace(" ", "") == trig.replace(" ", ""):                   # "wakeup" = "wake up"
+        return True
+    a, b = said.split(), trig.split()
+    return len(a) == len(b) and all(_same_word(x, y) for x, y in zip(a, b))
+
+
+def find(text: str, name: str = "richard") -> dict | None:
     """The routine whose trigger this is (exactly, or very nearly - speech recognition isn't perfect)."""
     said = _norm(text, name)
     if not said:
         return None
-    best, score = None, 0.0
-    for r in all_routines():
-        trig = _norm(r["trigger"], name)
-        s = 1.0 if said == trig else difflib.SequenceMatcher(None, said, trig).ratio()
-        if s > score:
-            best, score = r, s
-    return best if score >= cutoff else None
+    items = [(_norm(r["trigger"], name), r) for r in all_routines()]
+    return next((r for t, r in items if t == said), None) or \
+        next((r for t, r in items if _same_phrase(said, t)), None)
 
 
 def expand(text: str, name: str = "richard") -> str | None:

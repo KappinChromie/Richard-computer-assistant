@@ -1,5 +1,5 @@
 """Long-term memory: facts about you, lists and notes. Stored in data/."""
-import difflib
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -11,6 +11,9 @@ NOTES = DATA / "notes.md"
 
 
 # ------------------------------------------------------------------ facts
+MAX_SENT = 20          # of each kind
+
+
 @context
 def _facts_for_prompt() -> str:
     facts = storage.load("facts", [])
@@ -18,6 +21,8 @@ def _facts_for_prompt() -> str:
         return ""
     learned = [f for f in facts if f.get("kind") in ("clarification", "correction", "spelling", "preference")]
     plain = [f for f in facts if f not in learned]
+    # sent with every request, so only the newest, and long ones shortened (all stay in the vault)
+    learned, plain = ([{"fact": f["fact"][:200]} for f in group[-MAX_SENT:]] for group in (learned, plain))
     out = []
     if learned:
         out.append("What the user means and how they like things (always follow these):\n"
@@ -31,9 +36,8 @@ def _facts_for_prompt() -> str:
 def remember(fact: Annotated[str, "The fact, as a short sentence, e.g. 'The user's home city is Dallas'"]) -> str:
     """Remember a fact about the user permanently (preferences, names, home city...). Never secrets.
     Not for 'when I say X, do Y' - that's a routine (save_routine)."""
-    facts = storage.load("facts", [])
-    facts.append({"fact": fact.strip(), "added": datetime.now().isoformat(timespec="minutes")})
-    storage.save("facts", facts)
+    new = {"fact": fact.strip(), "added": datetime.now().isoformat(timespec="minutes")}
+    storage.update("facts", [], lambda facts: facts + [new])
     return "Got it, I'll remember that."
 
 
@@ -43,16 +47,27 @@ def forget(about: Annotated[str, "What to forget, e.g. 'my coffee order'"]) -> s
     facts = storage.load("facts", [])
     if not facts:
         return "I don't have anything remembered."
-    texts = [f["fact"].lower() for f in facts]
-    q = about.lower()
-    hits = [i for i, t in enumerate(texts) if any(w in t for w in q.split() if len(w) > 3)]
-    if not hits:
-        hits = [texts.index(m) for m in difflib.get_close_matches(q, texts, n=1, cutoff=0.3)]
-    if not hits:
+    q = _key_words(about)
+    scores = [len(q & _key_words(f["fact"])) for f in facts]
+    best = max(scores, default=0)
+    if not best:
         return f"I don't remember anything about {about}."
-    gone = [facts[i]["fact"] for i in hits]
-    storage.save("facts", [f for i, f in enumerate(facts) if i not in hits])
-    return "Forgot: " + "; ".join(gone)
+    hits = [f for f, s in zip(facts, scores) if s == best]
+    if len(hits) > 1:                                    # never guess which memory to throw away
+        return "Several things match - ask which one to forget: " + "; ".join(f["fact"] for f in hits[:5])
+    storage.update("facts", [], lambda items: [f for f in items if f != hits[0]])
+    return "Forgot: " + hits[0]["fact"]
+
+
+_COMMON = set("the a an and or of to in on is are was were be my me i you your user user's users they their them that "
+              "this it what when who how said say says saying mean means meant about called something thing things "
+              "never not with for from remember forget fact note like want wants".split())
+
+
+def _key_words(text: str) -> set[str]:
+    """The words that say what a fact is about ("starting" and "start" count as the same)."""
+    words = re.findall(r"[a-z0-9']+", text.lower())
+    return {re.sub(r"(ing|ed|es|s|'s)$", "", w) if len(w) > 4 else w for w in words if w not in _COMMON}
 
 
 # ------------------------------------------------------------------ lists
@@ -84,7 +99,8 @@ def manage_list(action: Literal["add", "remove", "read", "clear", "all_lists"],
         msg = f"Cleared the {name} list."
     else:
         return f"{name} list: " + (", ".join(cur) if cur else "empty")
-    storage.save("lists", lists)
+    storage.update("lists", {}, lambda all_: {**{k: v for k, v in all_.items() if k != name},
+                                              **({name: lists[name]} if name in lists else {})})
     return msg
 
 

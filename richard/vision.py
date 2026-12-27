@@ -83,13 +83,12 @@ def grab(region: tuple[int, int, int, int]) -> Image.Image:
     import tempfile
 
     from . import linux
-    path = os.path.join(tempfile.gettempdir(), "richard-vision.png")
-    if not linux.portal_screenshot(path, timeout=10):
-        raise RuntimeError("no way to read the screen here (install grim)")
-    try:
-        full = Image.open(path).convert("RGB")
-    finally:
-        os.remove(path)
+    with tempfile.TemporaryDirectory(prefix="richard-") as folder:        # private, removed whatever happens
+        path = os.path.join(folder, "screen.png")
+        if not linux.portal_screenshot(path, timeout=10):
+            raise RuntimeError("no way to read the screen here (install grim)")
+        with Image.open(path) as shot:
+            full = shot.convert("RGB")
     mons = desktop_linux.monitors()
     vl, vt = min(m.l for m in mons), min(m.t for m in mons)
     vr, vb = max(m.r for m in mons), max(m.b for m in mons)

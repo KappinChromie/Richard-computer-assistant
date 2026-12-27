@@ -4,10 +4,15 @@ Updates can add new defaults without touching your choices, because your file on
 the values you changed in the Settings window.
 """
 import copy
+import logging
 import os
+import threading
+import time
 import tomllib
 
 from . import keys, paths
+
+_lock = threading.RLock()
 
 
 def load_env(path=paths.SOURCE_ROOT / ".env"):
@@ -38,17 +43,27 @@ def user_settings() -> dict:
     try:
         with open(paths.USER_SETTINGS, "rb") as f:
             return tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
+    except OSError:
+        return {}
+    except tomllib.TOMLDecodeError as e:
+        with _lock:                                     # keep it: the next save would overwrite it
+            kept = paths.USER_SETTINGS.with_name(f"settings.damaged-{time.strftime('%Y%m%d-%H%M%S')}.toml")
+            try:
+                os.replace(paths.USER_SETTINGS, kept)
+            except OSError:
+                pass
+        logging.getLogger("richard.config").error("settings.toml was damaged (%s): kept as %s", e, kept.name)
         return {}
 
 
 def save_user_settings(changes: dict):
     """Merge `changes` ({section: {key: value}}) into the user's settings file."""
     import tomli_w
-    data = _merge(user_settings(), changes)
-    tmp = paths.USER_SETTINGS.with_suffix(".tmp")
-    tmp.write_bytes(tomli_w.dumps(data).encode("utf-8"))
-    os.replace(tmp, paths.USER_SETTINGS)
+    with _lock:                                         # the window and Richard may both save
+        data = _merge(user_settings(), changes)
+        tmp = paths.USER_SETTINGS.with_suffix(".tmp")
+        tmp.write_bytes(tomli_w.dumps(data).encode("utf-8"))
+        os.replace(tmp, paths.USER_SETTINGS)
 
 
 def load_config() -> dict:

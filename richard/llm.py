@@ -145,7 +145,9 @@ class LLM:
             return msg
         for e in errors:
             log.warning(e)
-        raise AllProvidersFailed("; ".join(errors) or "no AI keys yet - add one in Settings > API keys")
+        if not self.providers:
+            raise AllProvidersFailed("no AI keys yet - add one in Settings > API keys")
+        raise AllProvidersFailed("; ".join(errors) or "all AI services are busy (rate limits)")
 
     @staticmethod
     def check(cfg):
